@@ -6,6 +6,7 @@
   "items",
   "doors",
   "windows",
+  "differs",
   "notes"
  ],
  "properties": {
@@ -18,7 +19,8 @@
      "room",
      "name",
      "points",
-     "objects"
+     "objects",
+     "kind"
     ],
     "properties": {
      "room": {
@@ -298,6 +300,17 @@
         }
        }
       }
+     },
+     "kind": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "balcony",
+       null
+      ],
+      "description": "balcony - открытый балкон или терраса, null - комната"
      }
     }
    }
@@ -313,7 +326,8 @@
     "required": [
      "x",
      "y",
-     "width"
+     "width",
+     "kind"
     ],
     "properties": {
      "x": {
@@ -324,6 +338,18 @@
      },
      "width": {
       "type": "number"
+     },
+     "kind": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "open",
+       "slide",
+       null
+      ],
+      "description": "open - проход без двери, slide - раздвижная, null - распашная дверь"
      }
     }
    }
@@ -339,7 +365,8 @@
     "required": [
      "x",
      "y",
-     "width"
+     "width",
+     "kind"
     ],
     "properties": {
      "x": {
@@ -350,6 +377,17 @@
      },
      "width": {
       "type": "number"
+     },
+     "kind": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "balcony",
+       null
+      ],
+      "description": "balcony - стекло от пола с балконной дверью, null - обычное окно"
      }
     }
    }
@@ -513,6 +551,16 @@
      }
     }
    }
+  },
+  "differs": {
+   "type": [
+    "array",
+    "null"
+   ],
+   "items": {
+    "type": "string"
+   },
+   "description": "Что в проекте не так, как показано на плане: по одному отличию в строке"
   }
  }
 }

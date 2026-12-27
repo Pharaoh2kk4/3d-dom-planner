@@ -1,7 +1,7 @@
 /** Запуск: node tests/test_plan_photo.mjs */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { GEAR, ORDER, arrange, gearTask, placeGear, buildRooms, blocking, describe, furnitureTask, looksTask, matchArea, matchRoom, planTask, readAnswer, readLooks, usual } from "../custom_components/bms_tablet/panel/plan-photo.js";
+import { GEAR, ORDER, arrange, clearExits, gearTask, placeGear, buildRooms, blocking, describe, furnitureTask, looksTask, matchArea, matchRoom, planTask, readAnswer, readLooks, usual } from "../custom_components/bms_tablet/panel/plan-photo.js";
 import * as G from "../custom_components/bms_tablet/panel/plan-geo.js";
 import { sizeLimits } from "../custom_components/bms_tablet/panel/furniture.js";
 
@@ -101,4 +101,17 @@ for (const [i, m] of [...md.matchAll(/```json\n([\s\S]*?)```/g)].entries()) { //
   // «Розетка 3» оказалась холодильником: прибор берёт это место, а такая же вещь без номера остаётся мебелью
   const res = arrange(bedroom, 0, [{ type: "fridge", x: 1.4, y: 1.5, wall: 4 }, { type: "fridge", device: "s", x: 1.4, y: 4, wall: 4 }], [{ id: "s", name: "Розетка 3", role: "other", model: "fridge" }]);
   assert.equal(res.places.s.model, "fridge"); assert.ok(res.places.s.y > 3); assert.equal(res.items.length, 1); }
+// виды проёмов, балкон и отличия от проекта из ответа
+{ const got = readAnswer(JSON.stringify({ rooms: [{ name: "Зал", points: [[0, 0], [5, 0], [5, 4], [0, 4]], objects: [] }, { name: "Балкон", points: [[-1.5, 0], [0, 0], [0, 4], [-1.5, 4]], objects: [] }, { name: "Терраса", kind: "room", points: [[5, 0], [7, 0], [7, 4], [5, 4]], objects: [] }],
+    doors: [{ x: 2, y: 4, width: 3, kind: "SLIDE" }, { x: 5, y: 2, kind: "swing" }, { x: 1, y: 4, kind: "constructor" }], windows: [{ x: 0, y: 2, width: 2.4, kind: "balcony" }, { x: 2, y: 0, kind: null }], differs: [" Потолочный кондиционер показан на стене ", 5, "", "я".repeat(500)] }));
+  assert.deepEqual(got.doors.map((d) => d.kind), ["slide", undefined, undefined]); assert.deepEqual(got.windows.map((d) => d.kind), ["balcony", undefined]); assert.deepEqual(got.rooms.map((r) => r.kind), [undefined, "balcony", undefined]);
+  assert.equal(got.differs.length, 2); assert.equal(got.differs[0], "Потолочный кондиционер показан на стене"); assert.equal(got.differs[1].length, 200); assert.deepEqual(readAnswer('{"rooms":[]}').differs, []);
+  const made = buildRooms(got); assert.equal(made.rooms[1].room.kind, "balcony"); assert.equal(made.windows[0].kind, "balcony"); assert.ok(!("kind" in made.rooms[0].room)); }
+for (const k of ["open", "slide"]) assert.ok(md.includes(`\`"${k}"\``) && schema.properties.doors.items.properties.kind.enum.includes(k)); assert.ok(schema.properties.windows.items.properties.kind.enum.includes("balcony") && schema.required.includes("differs"));
+assert.match(planTask([]), /проход без двери, раздвижная перегородка/);
+{ // выход на балкон и перегородка открываются там, где нет мебели; у перегородки стул в стороне не мешает
+  const room = { x: 1, y: 1, w: 5, h: 4 }, glass = { type: "window", kind: "balcony", x: 1, y: 3, rot: 90, w: 2.4 }, wall = { type: "door", kind: "slide", x: 3.5, y: 5, rot: 0, w: 3.4 }, none = () => ({});
+  const at = G.balconyDoor([room], glass), f = { rooms: [room], items: [glass, { type: "sofa", x: 1.6, y: at.y, rot: 270 }], devices: {} }; assert.deepEqual(blocking(f, none), ["Диван"]); clearExits(f); assert.equal(glass.flip, 1); assert.deepEqual(blocking(f, none), []);
+  const g = { rooms: [room], items: [wall, { type: "chair", x: 3.5, y: 4.6, rot: 0 }, { type: "chair", x: 2.8, y: 4.6, rot: 0 }, { type: "chair", x: 4.1, y: 4.6, rot: 0 }, { type: "chair", x: 2.1, y: 4.6, rot: 0 }], devices: {} }; assert.equal(blocking(g, none).length, 1); clearExits(g); assert.equal(wall.flip, 1); assert.deepEqual(blocking(g, none), []);
+  assert.match(describe(room, [wall, glass], "Зал", 1), /раздвижная дверь 3\.4 м[\s\S]*остекление в пол с балконной дверью 2\.4 м/); }
 console.log("ok plan-photo");

@@ -47,7 +47,7 @@ export const IR_ROLES = ["tv", "ac", "media", "fan", "other"], SWITCHING = ["sen
 /** Датчики открытия этажа: Map(датчик -> номер двери или окна). Так же их раздаёт 3D. */
 export function contacts(floor, roleOf) {
   const out = new Map(), order = ["door", "window"].flatMap((type) => floor.items.map((it, i) => ({ it, i })).filter(({ it }) => it.type === type));
-  const list = order.map(({ it }) => (it.motor ? null : { x: it.x, y: it.y, w: it.w || G.OPENING[it.type] }));
+  const list = order.map(({ it }) => (it.motor || it.kind === "open" ? null : { x: it.x, y: it.y, w: it.w || G.OPENING[it.type] }));
   for (const [id, p] of Object.entries(floor.devices)) {
     if (roleOf(id) !== "sensor_contact") continue;
     const n = openingFor(list, p); if (n >= 0) { out.set(id, order[n].i); list[n] = null; }

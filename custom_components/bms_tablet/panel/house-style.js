@@ -249,12 +249,12 @@ export function houseStyle(THREE, RoundedBoxGeometry, { aniso = 8 } = {}) {
 
   // ---------- окна ----------
   /** Створка: рама с латунной ручкой не входит в стекло. Низ на y. */
-  function sash(w, h, { handle = 0 } = {}) {
+  function sash(w, h, { handle = 0, clear = false } = {}) { // clear - перегородка внутри дома, без тонировки
     const g = new THREE.Group(), t = 0.042;
     [0, h - t].forEach((y) => bar(g, w, t, 0.06, M.graphite, 0, y, 0, 0.006));
     [-1, 1].forEach((k) => bar(g, t, h, 0.06, M.graphite, k * (w - t) / 2, 0, 0, 0.006));
     [-1, 1].forEach((k) => bar(g, 0.006, h - 2 * t, 0.066, M.brass, k * (w / 2 - t), t, 0)); // тонкий штапик
-    const p = bar(g, w - 2 * t, h - 2 * t, 0.012, M.pane, 0, t, 0); p.castShadow = false;
+    const p = bar(g, w - 2 * t, h - 2 * t, 0.012, clear ? M.glass : M.pane, 0, t, 0); p.castShadow = false;
     if (handle) { bar(g, 0.022, 0.05, 0.012, M.graphiteMatte, handle * (w - t) / 2, h * 0.4, -0.036); bar(g, 0.014, 0.12, 0.014, M.brass, handle * (w - t) / 2, h * 0.4 - 0.05, -0.048, 0.005); }
     return g;
   }
@@ -267,6 +267,15 @@ export function houseStyle(THREE, RoundedBoxGeometry, { aniso = 8 } = {}) {
     [-1, 1].forEach((k) => bar(g, 0.05, h + 0.04, 0.016, M.graphite, k * (w / 2 + 0.025), y - 0.02, thick / 2 + 0.012, 0.004));
     bar(g, w + 0.14, 0.032, 0.21, M.walnut, 0, y - 0.03, -0.12, 0.01);
     bar(g, w + 0.1, 0.014, 0.1, M.graphite, 0, y - 0.02, thick / 2 + 0.05, 0.004);
+    return g;
+  }
+
+  /** Коробка остекления в пол: без подоконника, с низким порогом. h - верх проёма. */
+  function glazingFrame(w, h, { thick = 0.12 } = {}) {
+    const g = new THREE.Group(), t = 0.035, d = thick + 0.03;
+    bar(g, w, t, d, M.graphite, 0, h - t + 0.005, 0); bar(g, w, 0.02, d, M.graphite, 0, 0, 0); bar(g, w, 0.006, 0.02, M.brass, 0, 0.019, 0);
+    [-1, 1].forEach((k) => bar(g, t, h, d, M.graphite, k * (w - t) / 2, 0, 0));
+    for (const f of [-1, 1]) { bar(g, w + 0.1, 0.05, 0.016, M.graphite, 0, h - 0.005, f * (thick / 2 + 0.012), 0.004); [-1, 1].forEach((k) => bar(g, 0.05, h + 0.04, 0.016, M.graphite, k * (w / 2 + 0.025), 0, f * (thick / 2 + 0.012), 0.004)); }
     return g;
   }
 
@@ -353,5 +362,5 @@ export function houseStyle(THREE, RoundedBoxGeometry, { aniso = 8 } = {}) {
     });
   }
 
-  return { M, PALETTE, fit, bar, rod, disc, doorLeaf, doorCasing, sash, windowFrame, tread, railing, slatPanel, art, bake, surface, veneer, floorFor };
+  return { M, PALETTE, fit, bar, rod, disc, doorLeaf, doorCasing, sash, windowFrame, glazingFrame, tread, railing, slatPanel, art, bake, surface, veneer, floorFor };
 }

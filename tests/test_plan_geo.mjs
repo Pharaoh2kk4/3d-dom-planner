@@ -81,4 +81,19 @@ assert.ok(G.moveWall(f, 0, 1, 1.5)); assert.deepEqual([f.rooms[0].w, f.items[0].
 // подписи не ложатся друг на друга
 { const at = [[0, 0], [0, 20], [0, -20]], l = { w: 50, h: 12, at }, p = G.placeLabels([l, l, l, l], []);
   assert.deepEqual(p.slice(0, 3).map((q) => q.y), [0, 20, -20]); assert.equal(p[3], null); assert.ok(G.placeLabels([l, { ...l, at: [[0, 0]], must: true }], [])[1]); }
+// балкон: общая с домом стена остаётся стеной, наружный край - перила, дверей на нём нет
+{ const room = { x: 0, y: 0, w: 4, h: 6 }, side = { x: 4, y: 0, w: 1.5, h: 8, kind: "balcony" }, list = [room, side];
+  const holes = [{ type: "window", kind: "balcony", x: 4, y: 3, rot: 90, w: 2.4 }, { type: "door", x: 5.5, y: 3, rot: 90 }], got = G.wallRuns(list, holes);
+  const shared = got.filter((r) => Math.abs(r.u.y) > 0.9 && Math.abs(G.onRun(r, 1).x - 4) < 0.01);
+  assert.deepEqual(shared.map((r) => [r.from, r.to, r.rail]), [[0, 6, false], [6, 8, true]]); assert.equal(shared[0].holes.length, 1);
+  assert.ok(got.filter((r) => r.rail).every((r) => !r.holes.length)); assert.ok(G.wallRuns([room], []).every((r) => !r.rail));
+  assert.deepEqual(G.hardWalls(list, 1).map((e) => [e.a.x, e.b.x, Math.round(e.len)]), [[4, 4, 6]]);
+  assert.equal(G.nearWall({ ...side, hard: G.hardWalls(list, 1) }, { x: 5.4, y: 1 }).x, 4, "на перила ничего не вешаем");
+  // створка балконной двери у края остекления, flip переносит её на другой
+  const a = G.balconyDoor(list, holes[0]), b = G.balconyDoor(list, { ...holes[0], flip: 1 }); assert.equal(+a.w.toFixed(3), 0.8); assert.deepEqual([a.y, b.y].sort().map((v) => +v.toFixed(2)), [2.2, 3.8]);
+  assert.equal(G.doorSwing([room], ["Зал"], G.wallRuns([room], [])[0], { it: { kind: "open" }, t: 1, w: 1 }).front, false, "проход наружу - не входная дверь"); }
+// перегородка: сколько панелей едет и где проход
+{ const at = (w, flip) => { const s = G.slidePanels(w, flip); return [s.panels.length, s.panels.filter((p) => p.by).length, s.from, s.to].map((v) => +v.toFixed(2)); };
+  assert.deepEqual(at(3.4), [4, 2, -0.85, 0.85]); assert.deepEqual(at(3.4, 1), [4, 2, 0, 1.7]); assert.deepEqual(at(3.4, 2), [4, 2, -1.7, 0]); assert.deepEqual(at(2), [2, 1, 0, 1]); assert.deepEqual(at(2, 1), [2, 1, -1, 0]);
+  for (const f of [0, 1, 2]) for (const p of G.slidePanels(3.4, f).panels) { const s = G.slidePanels(3.4, f), x = p.x + p.by; assert.ok(x <= s.from || x >= s.to, "панель уехала из прохода"); } }
 console.log("ok plan-geo");

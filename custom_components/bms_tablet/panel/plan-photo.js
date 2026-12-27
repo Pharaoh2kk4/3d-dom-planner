@@ -41,19 +41,20 @@ function openings(room, items) {
   return items.filter((it) => G.OPENING[it.type]).flatMap((it) => {
     for (const [i, e] of list.entries()) {
       const dx = it.x - e.a.x, dy = it.y - e.a.y, t = dx * e.u.x + dy * e.u.y;
-      if (Math.abs(dx * e.n.x + dy * e.n.y) < 0.06 && t > 0 && t < e.len) return [{ type: it.type, wall: i, t, w: it.w || G.OPENING[it.type], e }];
+      if (Math.abs(dx * e.n.x + dy * e.n.y) < 0.06 && t > 0 && t < e.len) return [{ type: it.type, kind: it.kind, wall: i, t, w: it.w || G.OPENING[it.type], e }];
     }
     return [];
   });
 }
 
 // ---------- задание ----------
+const HOLES = { open: "проход без двери", slide: "раздвижная дверь", balcony: "остекление в пол с балконной дверью" };
 /** Комната словами: по стенам, дверям и окнам ИИ понимает, что на каком снимке. */
 export function describe(room, items, name, number) {
   const at = (p) => `(${m1(p.x)}, ${m1(p.y)})`, holes = openings(room, items);
-  return [`Комната ${number}. ${String(name).slice(0, 80)}`,
+  return [`${G.isBalcony(room) ? "Балкон, комната" : "Комната"} ${number}. ${String(name).slice(0, 80)}`,
     ...G.edges(room).map((e, i) => {
-      const here = holes.filter((h) => h.wall === i).map((h) => `${h.type === "door" ? "дверь" : "окно"} ${m1(h.w)} м, центр ${at({ x: e.a.x + e.u.x * h.t, y: e.a.y + e.u.y * h.t })}`);
+      const here = holes.filter((h) => h.wall === i).map((h) => `${HOLES[h.kind] || (h.type === "door" ? "дверь" : "окно")} ${m1(h.w)} м, центр ${at({ x: e.a.x + e.u.x * h.t, y: e.a.y + e.u.y * h.t })}`);
       return `  стена ${i + 1}: от ${at(e.a)} до ${at(e.b)}, длина ${m1(e.len)} м${here.length ? "; " + here.join("; ") : ""}`;
     })].join("\n");
 }
@@ -94,7 +95,9 @@ ${list.map((l) => {
 /** Задание «собрать этаж с нуля»: по плану или скану и, если есть, по фото комнат. zones: [{name, gear}]. */
 export const planTask = (names, zones = []) => `# ЗАДАНИЕ: ЭТАЖ С НУЛЯ
 
-К сообщению приложен план этажа и, может быть, фото комнат. Собери этаж целиком: комнаты, двери, окна и мебель.${names.length ? `
+К сообщению приложен план этажа, альбом чертежей проекта или рисунок и, может быть, фото комнат. Собери этаж целиком: комнаты, балкон, двери, проходы, окна и мебель.
+
+Пойми, как в этой квартире живут, а не только обведи линии. Прежде чем писать проём, реши, что это на самом деле: распашная дверь, проход без двери, раздвижная перегородка, обычное окно или стекло в пол с выходом на балкон. Правила в разделе 5. Всё, что в проекте не так, как ты смог передать, перечисли в \`differs\`.${names.length ? `
 Зоны дома: ${names.map((n) => String(n).slice(0, 60)).join(", ")}.` : ""}${zones.some((z) => z.gear.length) ? `
 
 Приборы по зонам. Ставь прибор только в комнату его зоны:
@@ -120,6 +123,12 @@ function jsonOf(text) {
   if (from >= 0 && to > from) for (const t of [raw.slice(from, to + 1), raw.slice(from, to + 1).replace(/,\s*([}\]])/g, "$1")]) { try { data = JSON.parse(t); break; } catch { /* пробуем без лишних запятых */ } }
   return data;
 }
+/** Чем план отличается от проекта: короткие строки для монтажника. */
+const differsOf = (data) => (Array.isArray(data.differs) ? data.differs : []).filter((t) => typeof t === "string" && t.trim()).slice(0, 15).map((t) => t.trim().slice(0, 200));
+/** Вид проёма из ответа; чужие слова и обычные «swing», «window» значат обычную дверь или окно. */
+const holeKind = (type, o) => { const k = String(o?.kind ?? "").trim().toLowerCase(); return Object.hasOwn(G.KINDS[type], k) ? { kind: k } : {}; };
+/** Балкон ИИ помечает сам; если забыл, узнаём по названию. Застеклённая лоджия - обычная комната с окнами. */
+const roomKind = (r) => { const k = key(r.kind); return k === "balcony" || (!k && /^(балкон|терраса)/.test(key(r.name))) ? { kind: "balcony" } : {}; };
 const noteOf = (data) => (typeof data.notes === "string" ? data.notes.trim().slice(0, 300) : "");
 
 /** Ответ на задание «вид предметов»: [{number, look}]. list тот же, что ушёл в задание. */
@@ -138,10 +147,10 @@ export function readLooks(text, list) {
 export function readAnswer(text) {
   const data = jsonOf(text);
   if (!Array.isArray(data?.rooms)) throw new Error("Это не похоже на ответ ИИ: нужен текст с { \"rooms\": … }. Скопируйте ответ целиком");
-  const spots = (list) => (Array.isArray(list) ? list : []).slice(0, 200).map((o) => ({ x: num(o?.x), y: num(o?.y), width: num(o?.width) })).filter((o) => ok(o.x) && ok(o.y));
+  const spots = (list, type) => (Array.isArray(list) ? list : []).slice(0, 200).map((o) => ({ x: num(o?.x), y: num(o?.y), width: num(o?.width), ...holeKind(type, o) })).filter((o) => ok(o.x) && ok(o.y));
   return {
-    notes: noteOf(data),
-    doors: spots(data.doors), windows: spots(data.windows),
+    notes: noteOf(data), differs: differsOf(data),
+    doors: spots(data.doors, "door"), windows: spots(data.windows, "window"),
     rooms: data.rooms.filter((r) => r && typeof r === "object").slice(0, 60).map((r) => {
       const points = (Array.isArray(r.points) ? r.points : []).slice(0, 60).map((p) => ({ x: num(p?.[0] ?? p?.x), y: num(p?.[1] ?? p?.y) }));
       const objects = (Array.isArray(r.objects) ? r.objects : []).slice(0, 120).filter((o) => o && (ORDER.includes(o.type) || (num(o.device) > 0 && Object.hasOwn(GEAR, o.type)))).map((o) => ({ type: o.type, ...(num(o.device) > 0 ? { device: num(o.device) } : {}), sure: o.sure !== false, ...Object.fromEntries(["x", "y", "wall", "faces", "width", "depth"].map((k) => [k, num(o[k])]).filter(([, v]) => ok(v))), raw: o })).filter((o) => "x" in o && "y" in o).map(({ raw, ...o }) => {
@@ -149,7 +158,7 @@ export function readAnswer(text) {
         const s = sizeLimits(o.type), look = readLook(o.type, raw, { w: o.width || s.w0, d: o.depth || s.d0 }), name = typeof raw.name === "string" ? raw.name.trim().slice(0, 60) : "";
         return { ...o, ...(name ? { name } : {}), ...(look ? { look } : {}) };
       });
-      return { name: typeof r.name === "string" ? r.name.trim().slice(0, 100) : "", number: num(r.room), points: points.length > 2 && points.every((p) => ok(p.x) && ok(p.y)) ? points : null, objects };
+      return { name: typeof r.name === "string" ? r.name.trim().slice(0, 100) : "", number: num(r.room), ...roomKind(r), points: points.length > 2 && points.every((p) => ok(p.x) && ok(p.y)) ? points : null, objects };
     }),
   };
 }
@@ -183,7 +192,7 @@ export function buildRooms(answer) {
   for (const r of src) {
     let pts = r.points.map((p) => ({ x: X.at(p.x), y: Y.at(p.y) })); const mid = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; });
     pts = G.cleaned(G.clockwise(pts)); if (!G.valid(pts)) { out.bad.push(r.name || "без названия"); continue; }
-    const room = G.setPoints({ area_id: null, name: r.name }, pts), list = G.edges(room);
+    const room = G.setPoints({ area_id: null, name: r.name, ...(r.kind ? { kind: r.kind } : {}) }, pts), list = G.edges(room);
     // номера стен были по углам из ответа, а порядок углов мог измениться
     const wall = (n) => { const c = mid[Math.round(n) - 1]; if (!c) return 0; const e = G.nearWall(room, c); return list.findIndex((o) => o.a.x === e.a.x && o.a.y === e.a.y) + 1; };
     out.rooms.push({ room, name: r.name, objects: r.objects.map((o) => ({ ...move(o), wall: wall(o.wall || 0), faces: wall(o.faces || 0) })) });
@@ -206,6 +215,9 @@ function hits(a, b) {
   return true;
 }
 
+/** Сколько места перед проёмом не занимать: створки тут нет, нужен только проход. */
+const KEEP = { open: 0.5, slide: 0.35 };
+
 /** Место напольного прибора на плане: {w, d} или null, если он висит на стене или потолке. */
 export const standing = (name, role, place = null) => { const t = DEVICES[kindOf(name, role, place)]; return t?.[3] ? { w: t[1], d: t[2] } : null; };
 
@@ -213,8 +225,32 @@ export const standing = (name, role, place = null) => { const t = DEVICES[kindOf
 export function blocking(floor, entity) {
   const list = floor.items.filter((it) => FURNITURE[it.type] && it.type !== "rug").flatMap((it) => { const l = sizeLimits(it.type); return solids(it, it.w || l.w0, it.d || l.d0).map((box) => [callOf(it), box]); });
   for (const [id, p] of Object.entries(floor.devices)) { const e = entity(id), s = standing(e.name, e.role, p); if (s) list.push([e.name, G.footprint(p, s.w, s.d)]); }
-  const ways = floor.items.filter((it) => it.type === "door").map((it) => G.footprint(it, Math.min(0.6, it.w || G.OPENING.door), 0.9));
+  const ways = floor.items.filter((it) => it.type === "door" && !glassy(it)).map((it) => G.footprint(it, Math.min(0.6, it.w || G.OPENING.door), it.kind === "slide" ? 0.5 : 0.9));
+  for (const it of floor.items) {
+    if (it.kind === "balcony") ways.push(exitOf(floor.rooms, it));
+    if (glassy(it)) { const gaps = gapsOf(it); if (!gaps.some((way) => !list.some(([, box]) => hits(way, box)))) ways.push(gaps[gaps.length >> 1]); }
+  }
   return [...new Set(list.filter(([, box]) => ways.some((way) => hits(way, box))).map(([name]) => name))];
+}
+const glassy = (it) => it.kind === "slide" && it.w > G.GLASS;
+/** Все места, где можно пройти в открытую перегородку. */
+const gapsOf = (it) => {
+  const { from, to } = G.slidePanels(it.w, it.flip), a = (it.rot || 0) * Math.PI / 180, out = [];
+  for (let t = from + 0.35; t <= to - 0.35 + 1e-6; t += 0.05) out.push(G.footprint({ x: it.x + Math.cos(a) * t, y: it.y + Math.sin(a) * t, rot: it.rot }, 0.6, 1.1));
+  return out.length ? out : [G.footprint(it, 0.5, 1.1)];
+};
+const exitOf = (rooms, it) => { const d = G.balconyDoor(rooms, it); return G.footprint(d, Math.min(0.6, d.w), 0.7); };
+
+/** Балконная дверь и перегородка открываются там, где свободно: если эту сторону загородила мебель, а другую нет, переносим створку. */
+export function clearExits(floor) {
+  const solid = floor.items.filter((it) => FURNITURE[it.type] && it.type !== "rug").flatMap((it) => { const l = sizeLimits(it.type); return solids(it, it.w || l.w0, it.d || l.d0); });
+  for (const it of floor.items) if (glassy(it)) {
+    const clear = (flip) => gapsOf({ ...it, flip }).some((way) => !solid.some((box) => hits(way, box))), best = [it.flip || 0, 0, 1, ...(it.w > 2.4 ? [2] : [])].find(clear);
+    if (best) it.flip = best; else if (best === 0) delete it.flip;
+  } else if (it.kind === "balcony") {
+    const busy = (flip) => solid.some((box) => hits(exitOf(floor.rooms, { ...it, flip }), box));
+    if (busy(it.flip) && !busy(it.flip ? 0 : 1)) { if (it.flip) delete it.flip; else it.flip = 1; }
+  }
 }
 
 /**
@@ -226,7 +262,7 @@ export function blocking(floor, entity) {
 export function arrange(floor, ri, found, devices = [], gear = []) {
   const room = floor.rooms[ri], list = G.edges(room), holes = openings(room, floor.items), pts = G.corners(room);
   const rect = (e, t, w, from, to) => [[t - w / 2, from], [t + w / 2, from], [t + w / 2, to], [t - w / 2, to]].map(([a, b]) => ({ x: e.a.x + e.u.x * a + e.n.x * b, y: e.a.y + e.u.y * a + e.n.y * b }));
-  const doors = holes.filter((h) => h.type === "door").map((h) => rect(h.e, h.t, h.w, 0, Math.min(0.9, h.w)));
+  const doors = holes.filter((h) => h.type === "door").map((h) => rect(h.e, h.t, h.w, 0, KEEP[h.kind] || Math.min(0.9, h.w)));
   const windows = holes.filter((h) => h.type === "window").map((h) => rect(h.e, h.t, h.w, 0, 0.3));
   // лестница и её вход тоже должны остаться свободными
   const solid = floor.items.filter((it) => it.type === "stairs").map((it) => G.footprint(it, it.w || 1, (it.d || 2.4) + 0.6));
@@ -302,7 +338,7 @@ export function placeGear(floor, ri, o, dev) {
   const room = floor.rooms[ri], sensor = dev.role.startsWith("sensor_"), fits = modelsFor(dev.role), auto = modelFor(dev.name, dev.role);
   const kind = sensor ? "sensor" : dev.role === "cover" && o.type === "motor" ? "motor" : fits.includes(o.type) ? o.type : auto, odd = kind !== o.type;
   const wish = { x: clamp(o.x, room.x, room.x + room.w), y: clamp(o.y, room.y, room.y + room.h) }, edge = G.edges(room)[Math.round(o.wall || 0) - 1];
-  const hole = (types, reach, free) => floor.items.map((it, i) => ({ it, i, far: Math.hypot(it.x - o.x, it.y - o.y) - (it.w || G.OPENING[it.type] || 0) / 2 })).filter(({ it, far }) => types.includes(it.type) && far < reach && G.nearWall(room, it).dist < 0.25 && (!free || !it.motor)).sort((a, b) => a.far - b.far)[0];
+  const hole = (types, reach, free) => floor.items.map((it, i) => ({ it, i, far: Math.hypot(it.x - o.x, it.y - o.y) - (it.w || G.OPENING[it.type] || 0) / 2 })).filter(({ it, far }) => types.includes(it.type) && it.kind !== "open" && far < reach && G.nearWall(room, it).dist < 0.25 && (!free || !it.motor)).sort((a, b) => a.far - b.far)[0];
   const add = fits.includes(kind) && kind !== auto ? { model: kind } : {}, done = (p) => ({ place: { x: cm(p.x), y: cm(p.y), ...add }, odd });
   const onWall = () => { const near = G.nearWall(room, wish), e = edge || near, t = clamp((wish.x - e.a.x) * e.u.x + (wish.y - e.a.y) * e.u.y, 0.15, e.len - 0.15); return done({ x: e.a.x + e.u.x * t + e.n.x * 0.1, y: e.a.y + e.u.y * t + e.n.y * 0.1 }); };
   if (kind === "motor") { const at = hole(["door", "window"], 0.8, true); return at ? { motor: at.i } : null; }

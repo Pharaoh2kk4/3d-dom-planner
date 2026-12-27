@@ -489,6 +489,8 @@ export class PlanEditor {
         <select data-p="area"><option value="">— не привязана —</option>
           ${this.ctx.areas().filter((a) => a.area_id === r.area_id || !used.has(a.area_id))
             .map((a) => `<option value="${esc(a.area_id)}" ${a.area_id === r.area_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
+        <label>Что это</label><select data-p="room-kind"><option value="">Комната</option><option value="balcony" ${G.isBalcony(r) ? "selected" : ""}>Балкон или терраса</option></select>
+        ${G.isBalcony(r) ? `<p class="hint">Вместо наружных стен перила. Выход на балкон: окно вида «Остекление в пол» или дверь на общей стене.</p>` : ""}
         <div class="two">${r.points ? walls.map((w, i) => field(`Стена ${i + 1}, м`, "wall", w, 0.1, 100, String(i))).join("") : field("Ширина, м", "wall", walls[0], 0.5, 100, "0") + field("Длина, м", "wall", walls[1], 0.5, 100, "1")}</div>
         <p class="hint">Площадь ${metres(Math.round(G.area(r) * 10) / 10)} м². Общая стена двигается сразу у обеих комнат.</p>
         <div class="acts" style="margin:0 0 12px"><button data-p="ask">Мебель и её вид по фото</button></div>
@@ -509,9 +511,10 @@ export class PlanEditor {
         <div class="two">${field("Ширина, м", "item-w", s.w, s.minW, s.maxW)}${wall ? "" : field(it.type === "stairs" ? "Длина, м" : "Глубина, м", "item-d", s.d, s.minD, s.maxD)}
         ${wall ? "" : field("Поворот, °", "item-rot", it.rot || 0, 0, 359)}${own && it.type !== "kitchen" ? field("Высота, м", "look-h", it.look?.h || s.h0, s.minH, s.maxH) : ""}</div>
         ${own ? this._lookBox(it, spec) : ""}
-        ${it.type === "door" ? `<p class="hint">Шире 1,25 м дверь становится двустворчатой.</p>` : it.type === "window" ? `<p class="hint">До 0,8 м одна створка, до 1,9 м две, шире три и больше.</p>` : ""}
-        ${wall ? this._motor(it) + (it.motor ? this._liveBox(it.motor) : this._sensorOf(sel.id)) : LINK.linkable(it) ? this._entityOf(it) : ""}
-        <div class="acts">${it.type === "door" ? `<button data-p="flip">Открывать иначе</button>` : wall ? "" : `<button data-p="rotate">Повернуть</button>`}
+        ${wall ? this._kindBox(it) : ""}
+        ${it.kind ? "" : it.type === "door" ? `<p class="hint">Шире 1,25 м дверь становится двустворчатой.</p>` : it.type === "window" ? `<p class="hint">До 0,8 м одна створка, до 1,9 м две, шире три и больше.</p>` : ""}
+        ${it.kind === "open" ? "" : wall ? this._motor(it) + (it.motor ? this._liveBox(it.motor) : this._sensorOf(sel.id)) : LINK.linkable(it) ? this._entityOf(it) : ""}
+        <div class="acts">${(it.type === "door" && it.kind !== "open") || it.kind === "balcony" ? `<button data-p="flip">Открывать иначе</button>` : wall ? "" : `<button data-p="rotate">Повернуть</button>`}
         ${it.w || it.d ? `<button data-p="own-size">Обычный размер</button>` : ""}<button data-p="delete" class="danger">Удалить</button></div>`;
     }
     if (sel?.kind === "device" && this.f.devices[sel.id]) {
@@ -519,6 +522,13 @@ export class PlanEditor {
     }
     return `${this.ctx.areas().length && this.plan.floors.some((f) => f.rooms.length) ? this._sumBox() : ""}<b>Как начать</b><p class="hint">Есть план или фото? Нажмите «По фото»: их разберёт ИИ, а вы поправите. Вручную:<br>1. Нарисуйте комнаты: прямоугольные инструментом «Комната», сложные «По углам».<br>2. Каждой выберите зону Home Assistant.<br>3. Поставьте двери и окна.<br>4. Инструментом «Мебель» обведите место предмета и напишите, что это. Цвет и форму возьмите с фото.<br>5. Сохраните и откройте 3D.</p>
       <div class="acts"><button data-p="yard" title="Для квартиры двор не нужен">${this.plan.yard === false ? "Показать двор" : "Убрать двор"}</button></div><p class="hint">Двор: забор, улица, дорожка и деревья вокруг дома в 3D.</p>`;
+  }
+
+  /** Вид проёма: дверь бывает проходом и раздвижной, окно - остеклением в пол. */
+  _kindBox(it) {
+    const list = [["", it.type === "door" ? "Распашная дверь" : "Обычное окно"], ...Object.entries(G.KINDS[it.type]).map(([id, [title]]) => [id, title])];
+    const hint = { open: "Стена с проёмом, двери нет: пройти можно всегда, свет идёт в соседнюю комнату.", slide: "Шире 1,25 м это стеклянные панели, уже - глухое полотно, которое уходит в стену.", balcony: "Стекло от пола, одна створка открывается: через неё выходят на балкон." }[it.kind];
+    return `<label>Вид</label><select data-p="item-kind">${list.map(([id, t]) => `<option value="${id}" ${id === (it.kind || "") ? "selected" : ""}>${t}</option>`).join("")}</select>${hint ? `<p class="hint">${hint}</p>` : ""}`;
   }
 
   /** Привод двери или окна: без него в доме нет кнопки, они открываются только на картинке. */
@@ -647,7 +657,7 @@ export class PlanEditor {
     else if (p === "tie-room") { const id = this.sel.id, a = this._zone(id); this._tie(this.ctx.setVia(this._everything().filter((x) => x.area.area_id === a?.area_id && ["tv", "ac"].includes(x.role) && !x.id.startsWith("switch.") && !this.ctx.via(x.id)).map((x) => x.id), id)); }
     else if (p === "tie-find") { b.disabled = true; this._findLamps(this.sel.id).then((note) => this._tie(null, note), (err) => this._tie(Promise.reject(err))); }
     else if (p === "rotate") { it.rot = ((it.rot || 0) + 90) % 360; if (this.sel.kind === "item") this._settle(it); this._changed(); }
-    else if (p === "flip") { it.flip = ((it.flip || 0) + 1) % 4; if (!it.flip) delete it.flip; this._changed(); }
+    else if (p === "flip") { it.flip = ((it.flip || 0) + 1) % (!it.kind ? 4 : it.kind === "slide" && it.w > 2.4 ? 3 : 2); if (!it.flip) delete it.flip; this._changed(); }
     else if (p === "own-size") { delete it.w; delete it.d; if (isCorner(it)) { it.w = 2.6; it.d = 1.7; } this._settle(it); this._changed(); }
     else if (p === "name-ok") this._nameIt();
     else if (p === "name-pick") this._nameIt(v);
@@ -769,9 +779,11 @@ export class PlanEditor {
       if (mode === "new") {
         const made = PHOTO.buildRooms(answer); if (!made.rooms.length) throw new Error("Ни одна комната из ответа не сошлась. Попросите ИИ проверить углы");
         this._newFloor(made);
-        made.rooms.forEach((r, i) => furnish(i, r.objects));
+        made.rooms.forEach((r, i) => furnish(i, r.objects)); PHOTO.clearExits(f);
         this._placeRest();
         lines.push(`Комнат: ${made.rooms.length}, дверей и окон: ${f.items.filter((it) => G.OPENING[it.type]).length}.`);
+        const count = (list, one) => list.length && `${one}: ${list.length}`, extra = [count(f.items.filter((it) => it.kind === "open"), "проходов без двери"), count(f.items.filter((it) => it.kind === "slide"), "раздвижных"), count(f.items.filter((it) => it.kind === "balcony"), "выходов на балкон"), count(f.rooms.filter(G.isBalcony), "балконов")].filter(Boolean);
+        if (extra.length) lines.push(`Из них особые, ${extra.join(", ")}.`);
         if (made.bad.length) lines.push(`Не сошлись углы: ${made.bad.join(", ")}.`);
         if (made.lost) lines.push(`Не нашлась стена для дверей и окон: ${made.lost}.`);
         const loose = f.rooms.filter((r) => !r.area_id).map((r) => r.name || "без названия"); if (loose.length) lines.push(`Выберите зону HA: ${loose.join(", ")}.`);
@@ -787,6 +799,7 @@ export class PlanEditor {
       if (told.unsure.length) lines.push(`Проверьте место. ${told.unsure.join("; ")}.`);
       if (told.skipped.length) lines.push(`Не поместилось. ${told.skipped.join("; ")}.`);
       if (told.absent.length) lines.push(`Нет в зоне HA. ${told.absent.join("; ")}.`);
+      if (answer.differs.length) lines.push("Отличается от проекта:", ...answer.differs.map((t) => `• ${t}`));
       if (answer.notes) lines.push(`ИИ пишет: ${answer.notes}`);
     } catch (err) { this.plan = JSON.parse(this.last); return this._askSay("ask-error", err.message); }
     this.report = { floor: f.name, lines }; this._closeAsk(); this.tool = "move"; if (mode === "new") this.sel = null;
@@ -813,11 +826,11 @@ export class PlanEditor {
     f.items = []; f.devices = {}; made.lost = 0;
     f.rooms = made.rooms.map(({ room, name }) => { const area = PHOTO.matchArea(this.ctx.areas(), name, used); if (area) { used.add(area.area_id); room.area_id = area.area_id; room.name = area.name; } return room; });
     for (const [type, list] of [["door", made.doors], ["window", made.windows]]) for (const o of list) {
-      const usual = G.OPENING[type], want = o.width > 0 ? clamp(cm(o.width), type === "door" ? 0.6 : 0.4, type === "door" ? 3 : 6) : usual, wall = this._wallAt(o, want, 0.7);
+      const usual = G.OPENING[type], own = o.kind && G.KINDS[type][o.kind], want = o.width > 0 ? clamp(cm(o.width), type === "door" ? 0.6 : 0.4, own ? 8 : type === "door" ? 3 : 6) : own ? own[1] : usual, wall = this._wallAt(o, want, 0.7);
       if (!wall) { made.lost++; continue; }
       const w = Math.max(0.4, cm(Math.min(want, wall.room - 0.25)));
       if (f.items.some((it) => Math.hypot(it.x - wall.x, it.y - wall.y) < ((it.w || G.OPENING[it.type]) + w) / 2)) continue; // тот же проём, названный дважды
-      f.items.push({ type, x: wall.x, y: wall.y, rot: wall.rot, ...(Math.abs(w - usual) > 0.06 ? { w } : {}) });
+      f.items.push({ type, x: wall.x, y: wall.y, rot: wall.rot, ...(own ? { kind: o.kind } : {}), ...(Math.abs(w - usual) > 0.06 ? { w } : {}) });
     }
   }
 
@@ -829,7 +842,7 @@ export class PlanEditor {
       const rest = all.filter((e) => !placed.has(e.id) && (!only || only.has(e.id))), big = rest.filter((e) => PHOTO.kindOf(e.name, e.role)), gear = all.filter((e) => placed.has(e.id) && this.f.devices[e.id]).map((e) => ({ type: PHOTO.kindOf(e.name, e.role, this.f.devices[e.id]), ...this.f.devices[e.id] }));
       Object.assign(this.f.devices, PHOTO.arrange(this.f, ri, big.map((e) => ({ type: PHOTO.kindOf(e.name, e.role), x: r.x + r.w / 2, y: r.y + r.h / 2 })), big, gear).places);
       for (const e of rest) {
-        const hole = e.role === "sensor_contact" && this.f.items.findIndex((it, i) => G.OPENING[it.type] && !it.motor && G.nearWall(r, it).dist < 0.25 && ![...this._contacts().values()].includes(i));
+        const hole = e.role === "sensor_contact" && this.f.items.findIndex((it, i) => G.OPENING[it.type] && !it.motor && it.kind !== "open" && G.nearWall(r, it).dist < 0.25 && ![...this._contacts().values()].includes(i));
         this.f.devices[e.id] ||= hole !== false && hole >= 0 ? LINK.besideOpening([r], this.f.items[hole]) : this._freeSpot(r); // датчику открытия место у двери или окна
       }
     });
@@ -909,6 +922,12 @@ export class PlanEditor {
       if (was) this._lift(was); if (t.value) this._lift(t.value);
       if (t.value && p === "item-entity") o.entity = t.value; else if (t.value) f.devices[t.value] = LINK.besideOpening(f.rooms, o, this._zone(t.value)?.area_id);
       return setTimeout(() => this._changed(), 0);
+    } else if (p === "room-kind") { if (t.value) o.kind = t.value; else delete o.kind;
+    } else if (p === "item-kind") {
+      const was = o.kind && G.KINDS[o.type][o.kind][1]; if (o.w && o.w === was) delete o.w;
+      delete o.flip; if (t.value) { o.kind = t.value; if (o.kind === "open") { delete o.motor; const id = [...this._contacts()].find(([, n]) => n === this.sel.id)?.[0]; if (id) delete f.devices[id]; } } else delete o.kind;
+      const wall = this._wallAt(o, 0.4), usual = o.kind && G.KINDS[o.type][o.kind][1], s = sizeOf(o);
+      if (usual && !o.w) o.w = cm(Math.min(usual, Math.max(s.w0, (wall?.room || 9) - 0.25))); if (o.w > s.maxW) o.w = s.maxW;
     } else if (p === "item-motor") { if (t.value) this._lift(t.value); if (t.value) o.motor = t.value; else delete o.motor;
     } else if (p === "item-type") { // другая модель на том же месте
       const s = sizeOf(o), side = Math.round((o.rot || 0) / 90) % 2 !== 0, w = side ? s.d : s.w, h = side ? s.w : s.d, next = fitTo(f.rooms, { x: o.x - w / 2, y: o.y - h / 2, w, h }, t.value);
@@ -923,7 +942,7 @@ export class PlanEditor {
     }
     else if (p === "item-rot") o.rot = (((Math.round(value) || 0) % 360) + 360) % 360;
     else return;
-    if (p.startsWith("item") || p === "look-shape") this._settle(o);
+    if (this.sel?.kind === "item" && p.startsWith("item") || p === "look-shape") this._settle(o);
     // Tab должен успеть перейти в соседнее поле, поэтому страница обновляется чуть позже
     setTimeout(() => this._changed(note), 0);
   }

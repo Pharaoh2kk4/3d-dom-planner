@@ -71,6 +71,8 @@ def validate_doorstation(value):
 
 # Что можно поставить на план: проёмы, лестница и мебель из panel/catalog.js.
 PLAN_FIXED = ("door", "window", "stairs")
+# Виды проёмов: KINDS в plan-geo.js. Без kind это обычная распашная дверь или окно.
+PLAN_KINDS = {"door": ("open", "slide"), "window": ("balcony",)}
 PLAN_ITEMS = PLAN_FIXED + (
     "bed", "nightstand", "sofa", "armchair", "chair", "coffee", "dining", "desk", "wardrobe", "shelf", "dresser",
     "tvstand", "kitchen", "bath", "shower", "toilet", "sink", "hanger", "rug", "plant",
@@ -129,7 +131,8 @@ def validate_plan(plan):
         if not isinstance(rooms, list) or not isinstance(items, list) or not isinstance(devices, dict): raise bad
         if len(rooms) > 200 or len(items) > 500 or len(devices) > 2000: raise bad
         for room in rooms:
-            if not isinstance(room, dict) or set(room) - {"area_id", "name", "x", "y", "w", "h", "points"}: raise bad
+            if not isinstance(room, dict) or set(room) - {"area_id", "name", "x", "y", "w", "h", "points", "kind"}: raise bad
+            if "kind" in room and room["kind"] != "balcony": raise bad
             text(room.get("area_id"), 128, True)
             text(room.get("name", ""), 100, True)
             for key in ("x", "y", "w", "h"): number(room.get(key), 0, 200)
@@ -140,7 +143,7 @@ def validate_plan(plan):
                     if not isinstance(point, dict) or set(point) != {"x", "y"}: raise bad
                     for key in ("x", "y"): number(point[key], 0, 200)
         for item in items:
-            if not isinstance(item, dict) or set(item) - {"type", "x", "y", "rot", "w", "d", "flip", "motor", "entity", "name", "look"}: raise bad
+            if not isinstance(item, dict) or set(item) - {"type", "x", "y", "rot", "w", "d", "flip", "motor", "entity", "name", "look", "kind"}: raise bad
             if item.get("type") not in PLAN_ITEMS: raise bad
             for key in ("x", "y"): number(item.get(key), 0, 200)
             number(item.get("rot", 0), 0, 360)
@@ -148,10 +151,11 @@ def validate_plan(plan):
                 if key in item: number(item[key], 0.1, 20)
             if item.get("flip", 0) not in (0, 1, 2, 3): raise bad
             if item["type"] in PLAN_FIXED and ("name" in item or "look" in item): raise bad
+            if "kind" in item and item["kind"] not in PLAN_KINDS.get(item["type"], ()): raise bad
             if "name" in item: text(item["name"], 60)
             if "look" in item: validate_look(item["look"])
             if "motor" in item:  # привод есть только у дверей и окон
-                if item["type"] not in ("door", "window") or entity_id(item["motor"], ("cover",)) is None: raise bad
+                if item["type"] not in ("door", "window") or item.get("kind") == "open" or entity_id(item["motor"], ("cover",)) is None: raise bad
             if "entity" in item:  # нарисованная техника, связанная с прибором
                 if item["type"] not in PLAN_LINKED or entity_id(item["entity"], LINK_DOMAINS) is None: raise bad
         for entity, place in devices.items():

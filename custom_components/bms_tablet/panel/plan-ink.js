@@ -16,11 +16,13 @@ export const metres = (v) => String(Math.round(v * 100) / 100).replace(".", ",")
 
 const NAMES = { door: "Дверь", window: "Окно", stairs: "Лестница" };
 export const titleOf = (type) => NAMES[type] || FURNITURE[type]?.[0] || type;
+/** Проём словами: «Проход без двери», «Окно». */
+export const holeName = (it) => G.KINDS[it.type]?.[it.kind]?.[0] || titleOf(it.type);
 
 const SIZES = { door: { w0: G.OPENING.door, d0: 0, minW: 0.6, maxW: 3 }, window: { w0: G.OPENING.window, d0: 0, minW: 0.4, maxW: 6 }, stairs: { w0: 1, d0: 2.4, minW: 0.7, maxW: 2.5, minD: 1.6, maxD: 6 } };
 /** Размер предмета сейчас (w, d), обычный (w0, d0) и пределы. */
 export function sizeOf(it) {
-  const s = SIZES[it.type] || sizeLimits(it.type);
+  const s = it.kind && SIZES[it.type] ? { ...SIZES[it.type], maxW: 8 } : SIZES[it.type] || sizeLimits(it.type);
   return { ...s, w: it.w || s.w0, d: it.d || s.d0 };
 }
 
@@ -61,10 +63,12 @@ export function draw(s) {
     if (j <= i || !G.overlap(a, b)) return;
     clash.add(i); clash.add(j); if (problems.length < 2) problems.push(`Накладываются комнаты «${names[i]}» и «${names[j]}».`);
   }));
-  f.rooms.forEach((r, i) => out.push(`<polygon data-kind="room" data-id="${i}" points="${poly(G.corners(r))}" fill="${clash.has(i) ? ERROR : "var(--primary-color)"}" fill-opacity="${chosen("room", i) ? 0.26 : 0.1}"/>`));
+  f.rooms.forEach((r, i) => out.push(`<polygon data-kind="room" data-id="${i}" points="${poly(G.corners(r))}" fill="${clash.has(i) ? ERROR : G.isBalcony(r) ? "#7fc4b0" : "var(--primary-color)"}" fill-opacity="${chosen("room", i) ? 0.26 : 0.1}"/>`));
 
   const runs = G.wallRuns(f.rooms, f.items), wall = Math.max(3, G.WALL * M);
-  out.push(`<g stroke="${INK}" stroke-width="${wall.toFixed(1)}" stroke-linecap="square" pointer-events="none">${runs.map((r) => line(G.onRun(r, r.from), G.onRun(r, r.to))).join("")}</g>`);
+  out.push(`<g stroke="${INK}" stroke-width="${wall.toFixed(1)}" stroke-linecap="square" pointer-events="none">${runs.filter((r) => !r.rail).map((r) => line(G.onRun(r, r.from), G.onRun(r, r.to))).join("")}</g>`);
+  // край балкона: две тонкие линии, как перила на рабочих чертежах
+  out.push(`<g stroke="${INK}" stroke-opacity=".7" stroke-width="1.4" pointer-events="none">${runs.filter((r) => r.rail).flatMap((r) => [0.04, -0.04].map((s) => line(G.onRun(r, r.from, s), G.onRun(r, r.to, s)))).join("")}</g>`);
   const room = sel?.kind === "room" && s.tool === "move" ? f.rooms[sel.id] : null, sides = room?.w && room.h ? G.edges(room) : [];
   sides.forEach((e, i) => out.push(line(e.a, e.b, `data-kind="wall" data-id="${i}" class="${s.drag?.kind === "wall" && s.drag.id === i ? "h" : ""}" stroke="${ACCENT}" stroke-opacity="0" stroke-width="18"`)));
 
@@ -76,7 +80,7 @@ export function draw(s) {
   for (const run of runs) for (const h of run.holes) { const i = f.items.indexOf(h.it); placed.add(i); out.push(opening(run, h, i)); }
   const lost = f.items.map((it, i) => [it, i]).filter(([it, i]) => G.OPENING[it.type] && !placed.has(i));
   for (const [it, i] of lost) { const w = sizeOf(it).w * M; out.push(`<g data-kind="item" data-id="${i}" transform="translate(${it.x * M} ${it.y * M}) rotate(${it.rot || 0})"><rect x="${-w / 2}" y="-6" width="${w}" height="12" rx="2" fill="${ERROR}"/><title>${titleOf(it.type)} не на стене</title></g>`); }
-  if (lost.length) problems.push(`Не на стене или не помещается: ${lost.map(([it]) => titleOf(it.type).toLowerCase()).join(", ")}. В 3D не появится, перетащите на свободную стену.`);
+  if (lost.length) problems.push(`Не на стене или не помещается: ${lost.map(([it]) => holeName(it).toLowerCase()).join(", ")}. В 3D не появится, перетащите на свободную стену.`);
 
   const tight = f.items.filter((it) => { const z = sizeOf(it); return it.type === "stairs" && !G.pushInside(f.rooms, it, z.w * 1.04, z.d); });
   if (tight.length) problems.push("Лестница не помещается в комнату: проёма в 3D не будет.");
@@ -111,6 +115,22 @@ export function draw(s) {
     const a = h.t - h.w / 2, b = h.t + h.w / 2, color = on ? ACCENT : h.it.type === "window" ? "#5bb8e8" : "#d39a63", head = `<g data-kind="item" data-id="${i}"><path d="${bar(a, b)}" stroke="${CARD}" stroke-width="${wall + 1}"/><path d="${bar(a, b)}" stroke="transparent" stroke-width="24"/>`;
     if (on) label([[`${metres(h.w)} м`, 12, "size"]], [0.34, -0.34, 0.6, -0.6].map((side) => { const p = G.onRun(run, h.t, side); return [p.x * M, p.y * M]; }), { must: true, first: true });
     const m = G.onRun(run, h.t), motor = h.it.motor ? `<circle cx="${n1(m.x)}" cy="${n1(m.y)}" r="8" fill="${s.entity(h.it.motor).lost ? "#e06666" : "#e0c79c"}"/><path d="M${n1(m.x)} ${n1(m.y)}m-3.5 3.5v-7l3.5 4 3.5-4v7" fill="none" stroke="#171a17" stroke-width="1.6" stroke-linejoin="round"/>` : "", note = h.it.motor ? " с мотором" : "";
+    if (h.it.kind === "open") { // края проёма пунктиром, полотна нет
+      const e = wall / M / 2; return `${head}<path d="${bar(a, b, e)}${bar(a, b, -e)}" stroke="${color}" stroke-width="1.6" stroke-dasharray="5 4"/><title>Проход без двери ${metres(h.w)} м</title></g>`;
+    }
+    if (h.it.kind === "slide") { // полотна внахлёст и стрелка, куда едут
+      const glass = h.w > G.GLASS, sl = G.slidePanels(h.w, h.it.flip), e = 0.045, tint = on ? ACCENT : glass ? "#5bb8e8" : color;
+      const panels = glass ? sl.panels.map((q) => bar(h.t + q.x - sl.step / 2, h.t + q.x + sl.step / 2, q.by ? -e : e)).join("") : bar(a, b), moves = glass ? sl.panels.filter((q) => q.by) : [];
+      const way = (from, to) => { const k = Math.sign(to - from) * 0.1; return `M${P(from, -0.17)}L${P(to, -0.17)}M${P(to - k, -0.11)}L${P(to, -0.17)}L${P(to - k, -0.23)}`; }, left = (h.it.flip || 0) & 1;
+      const arrows = moves.map((q) => way(h.t + q.x, h.t + q.x + Math.sign(q.by) * sl.step * 0.7)).join("") || (left ? way(h.t - h.w * 0.2, h.t + h.w * 0.25) : way(h.t + h.w * 0.2, h.t - h.w * 0.25));
+      return `${head}<path d="${panels}" stroke="${tint}" stroke-width="3.2"/><path d="${arrows}" stroke="${tint}" stroke-width="1.4" fill="none"/>${motor}<title>Раздвижная ${metres(h.w)} м${note}</title></g>`;
+    }
+    if (h.it.kind === "balcony") { // стекло во всю ширину и дуга балконной двери внутрь
+      const e = wall / M / 2, airy = (s) => { const p = G.onRun(run, h.t, s * 0.3), r = f.rooms[G.roomAt(f.rooms, p.x, p.y)]; return !r || G.isBalcony(r); }, outer = airy(1) || !airy(-1) ? 1 : -1, n = G.panesOf(h.w), lw = h.w / n, k = ((h.it.flip || 0) & 1 ? -1 : 1) * outer;
+      const hinge = h.t + k * h.w / 2, end = hinge - k * lw, r = n1(lw), mid = G.onRun(run, (hinge + end) / 2, -outer * lw / 2); taken.push({ x: mid.x * M, y: mid.y * M, w: lw * M * 0.8, h: lw * M * 0.8, hard: false });
+      const posts = Array.from({ length: n - 1 }, (_, j) => `M${P(a + lw * (j + 1), e)}L${P(a + lw * (j + 1), -e)}`).join("");
+      return `${head}<path d="${bar(a, b, e)}L${P(b, -e)}L${P(a, -e)}Z${bar(a, b)}${posts}" fill="${CARD}" stroke="${color}" stroke-width="2"/><path d="M${P(hinge, 0)}L${P(hinge, -outer * lw)}" stroke="${color}" stroke-width="3"/><path d="M${P(hinge, -outer * lw)}A${r} ${r} 0 0 ${k * outer > 0 ? 0 : 1} ${P(end, 0)}" stroke="${color}" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="4 3" fill="none"/>${motor}<title>Остекление в пол с балконной дверью ${metres(h.w)} м${note}</title></g>`;
+    }
     if (h.it.type === "window") {
       const e = wall / M / 2;
       return `${head}<path d="${bar(a, b, e)}L${P(b, -e)}L${P(a, -e)}Z${bar(a, b)}" fill="${CARD}" stroke="${color}" stroke-width="2"/>${motor}<title>Окно ${metres(h.w)} м${note}</title></g>`;

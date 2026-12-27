@@ -14,6 +14,15 @@ export function openingFor(list, p) {
 
 export const OPENING = { door: 0.9, window: 1.2 };
 export const WALL = 0.12; // толщина стены
+/**
+ * Виды проёмов, кроме обычных (kind у двери или окна): [название, ширина по умолчанию].
+ * open - проход без двери, slide - раздвижная перегородка, balcony - остекление от пола с балконной дверью.
+ */
+export const KINDS = { door: { open: ["Проход без двери", 1.2], slide: ["Раздвижная", 1.8] }, window: { balcony: ["Остекление в пол с балконной дверью", 1.8] } };
+/** Раздвижная шире этого - стеклянные панели в раме, уже - одно глухое полотно вдоль стены. */
+export const GLASS = 1.25;
+/** Балкон, лоджия без остекления, терраса: пол есть, а вместо наружных стен перила. */
+export const isBalcony = (r) => r?.kind === "balcony";
 
 /** Углы комнаты по часовой стрелке (y вниз). */
 export const corners = (r) => r.points || [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
@@ -49,7 +58,7 @@ export function edges(r) {
 /** Ближайшая стена комнаты: точка на её оси, расстояние, направление внутрь. facing - нужна стена за спиной предмета. */
 export function nearWall(r, p, facing = null) {
   let best = null;
-  for (const e of edges(r)) {
+  for (const e of r.hard || edges(r)) { // hard - только настоящие стены балкона, без перил
     if (facing && e.n.x * facing.x + e.n.y * facing.y < 0.95) continue;
     const t = Math.max(0, Math.min(e.len, (p.x - e.a.x) * e.u.x + (p.y - e.a.y) * e.u.y));
     const x = e.a.x + e.u.x * t, y = e.a.y + e.u.y * t, dist = Math.hypot(p.x - x, p.y - y);
@@ -74,6 +83,7 @@ export function freeSpan(items, wall, x, y) {
  * Стены этажа. Общая стена двух комнат получается одна, а не две.
  * run: u - направление, off - сдвиг от начала координат, from/to - участок вдоль u,
  * cuts - места, где к стене подходят другие, holes - двери и окна {it, t, w}.
+ * rail - это край балкона: стены нет, стоят перила, дверям и окнам тут не место.
  */
 export function wallRuns(rooms, items) {
   const lines = [];
@@ -86,7 +96,7 @@ export function wallRuns(rooms, items) {
       const t = [p, q].map((c) => c.x * line.u.x + c.y * line.u.y).sort((m, n) => m - n); line.spans.push(t);
     }
   }
-  const runs = [];
+  let runs = [];
   for (const { u, off, spans } of lines) {
     spans.sort((a, b) => a[0] - b[0]);
     let run = null;
@@ -96,10 +106,12 @@ export function wallRuns(rooms, items) {
       run.cuts.push(from, to);
     }
   }
+  if (rooms.some(isBalcony)) runs = runs.flatMap((run) => railed(rooms, run));
   for (const it of items) {
     if (!OPENING[it.type]) continue;
     let best = null;
     for (const run of runs) {
+      if (run.rail) continue;
       const angle = Math.atan2(run.u.y, run.u.x) * 180 / Math.PI, turn = Math.abs((((it.rot || 0) - angle) % 180 + 270) % 180 - 90);
       const t = it.x * run.u.x + it.y * run.u.y, d = Math.abs(it.x * run.u.y - it.y * run.u.x - run.off);
       if (turn > 12 || d > 0.2 || t < run.from || t > run.to) continue;
@@ -119,6 +131,46 @@ export function wallRuns(rooms, items) {
     run.cuts = [...new Set(run.cuts.map((c) => +c.toFixed(3)))].sort((a, b) => a - b);
   }
   return runs;
+}
+
+/** По обе стороны только улица или балкон. */
+const airy = (rooms, sides) => sides.every((p) => { const i = roomAt(rooms, p.x, p.y); return i < 0 || isBalcony(rooms[i]); });
+/** Делит стену там, где дом кончается и начинается край балкона. */
+function railed(rooms, run) {
+  const cuts = [...new Set(run.cuts.map((c) => +c.toFixed(3)))].sort((a, b) => a - b), out = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const [a, b] = [cuts[i - 1], cuts[i]], last = out.at(-1); if (b - a < 0.02) { if (last) { last.to = b; last.cuts.push(b); } continue; }
+    const rail = airy(rooms, [0.12, -0.12].map((s) => onRun(run, (a + b) / 2, s)));
+    if (last && last.rail === rail) { last.to = b; last.cuts.push(b); } else out.push({ ...run, from: a, to: b, cuts: [a, b], holes: [], rail });
+  }
+  return out;
+}
+/** Балконная дверь в остеклении: какая створка открывается, {x, y, w, rot}. flip переносит её на другой край. */
+export function balconyDoor(rooms, it) {
+  const a = (it.rot || 0) * Math.PI / 180, u = { x: Math.cos(a), y: Math.sin(a) }, at = (s) => ({ x: it.x - u.y * 0.12 * s, y: it.y + u.x * 0.12 * s });
+  const out = airy(rooms, [at(1)]) || !airy(rooms, [at(-1)]) ? 1 : -1, w = it.w || OPENING.window, leaf = w / panesOf(w), t = out * ((it.flip || 0) & 1 ? -1 : 1) * (w - leaf) / 2;
+  return { x: it.x + u.x * t, y: it.y + u.y * t, w: leaf, rot: it.rot || 0 };
+}
+/**
+ * Как устроена стеклянная перегородка: from, to - где откроется проход, от середины проёма; panels - [{x, by}], by - куда едет панель, 0 - стоит.
+ * Широкая (4 панели) расходится от середины, а с flip собирается к одному краю: 1 - проход справа, 2 - слева. У узкой (2 панели) flip 1 - слева.
+ */
+export function slidePanels(w, flip = 0) {
+  const n = w > 2.4 ? 4 : 2, step = w / n, at = (i) => -w / 2 + step * (i + 0.5), side = n === 4 ? [0, 1, -1][flip % 3] : flip & 1 ? -1 : 1;
+  const panels = Array.from({ length: n }, (_, i) => { const x = at(i); return { x, by: !side ? (i === 1 ? -step : i === 2 ? step : 0) : x * side > 0 ? -side * w / 2 : 0 }; });
+  return { step, panels, from: side > 0 ? 0 : side < 0 ? -w / 2 : -w / 4, to: side > 0 ? w / 2 : side < 0 ? 0 : w / 4 };
+}
+
+/** Сколько стёкол в остеклении в пол. */
+export const panesOf = (w) => Math.max(1, Math.round((w - 0.1) / 0.88));
+
+/** Стены балкона, на которые можно что-то повесить: там, где за ними дом. */
+export function hardWalls(rooms, i) {
+  return edges(rooms[i]).flatMap((e) => {
+    const at = [0, e.len]; rooms.forEach((r, j) => { if (j !== i) for (const p of corners(r)) { const d = { x: p.x - e.a.x, y: p.y - e.a.y }, t = d.x * e.u.x + d.y * e.u.y; if (Math.abs(d.x * e.n.x + d.y * e.n.y) < 0.06 && t > 0.02 && t < e.len - 0.02) at.push(t); } });
+    at.sort((a, b) => a - b); const P = (t) => ({ x: e.a.x + e.u.x * t, y: e.a.y + e.u.y * t });
+    return at.slice(1).flatMap((t, n) => { const m = P((at[n] + t) / 2); return t - at[n] < 0.1 || airy(rooms, [{ x: m.x - e.n.x * 0.12, y: m.y - e.n.y * 0.12 }]) ? [] : [{ ...e, a: P(at[n]), b: P(t), len: t - at[n] }]; });
+  });
 }
 
 /** Точка на стене: t вдоль, side - на сколько отступить вбок (в сторону +z стены). */
@@ -306,10 +358,10 @@ export const WET = /сануз|ванн|туалет|душ|bath|toilet/i, HALL 
  * sign - сторона стены (как side в onRun), start - петля у начала стены, leaves - одна створка или две.
  */
 export function doorSwing(rooms, names, run, h) {
-  const sides = [1, -1].map((s) => { const p = onRun(run, h.t, s * 0.3); return roomAt(rooms, p.x, p.y); }), front = sides.includes(-1), flip = h.it.flip || 0;
+  const sides = [1, -1].map((s) => { const p = onRun(run, h.t, s * 0.3); return roomAt(rooms, p.x, p.y); }), front = sides.includes(-1) && !h.it.kind, flip = h.it.flip || 0;
   let into = 0;
   if (front) into = sides[0] === -1 ? 1 : 0;
-  else { const rank = (i) => (HALL.test(names[i]) ? 0 : 1000) + area(rooms[i]) * (HALL.test(names[i]) ? 1 : -1); into = rank(sides[0]) >= rank(sides[1]) ? 0 : 1; }
+  else { const rank = (i) => i < 0 ? -1e6 : (HALL.test(names[i]) ? 0 : 1000) + area(rooms[i]) * (HALL.test(names[i]) ? 1 : -1); into = rank(sides[0]) >= rank(sides[1]) ? 0 : 1; }
   const wall = sides[into] >= 0 && nearWall(rooms[sides[into]], onRun(run, h.t));
   let start = front ? into === 1 : !wall || (wall.t < wall.len / 2) === (dot(wall.u, run.u) > 0);
   if (flip & 1) start = !start;

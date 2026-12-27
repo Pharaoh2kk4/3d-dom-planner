@@ -57,4 +57,9 @@ v.validate_plan(linked({"model": "fridge", "rot": 90}, {"switch.rozetka": "Ро�
 v.validate_plan(plan(item={"type": "fridge", "entity": "switch.rozetka"}))
 for bad in (linked({"model": "rocket"}), linked({"model": ["fridge"]}), linked(names=[]), linked(names={"switch.a": 5}), linked(names={"switch.a": "я" * 300}), plan(item={"type": "sofa", "entity": "switch.a"}), plan(item={"entity": "switch.a"}), plan(item={"type": "fridge", "entity": "light.a"}), plan(item={"type": "fridge", "entity": 1}), plan(item={"type": "fridge", "entity": ""})):
     assert refused(bad), bad
+# виды проёмов и балкон
+for good in (plan(item={"kind": "open"}), plan(item={"kind": "slide", "w": 3.4, "flip": 2, "motor": "cover.a"}), plan(item={"type": "window", "kind": "balcony"}), plan({"kind": "balcony"})):
+    v.validate_plan(good)
+for bad in (plan(item={"kind": "balcony"}), plan(item={"type": "window", "kind": "open"}), plan(item={"kind": None}), plan(item={"kind": ["open"]}), plan(item={"type": "sofa", "kind": "open"}), plan(item={"kind": "open", "motor": "cover.a"}), plan({"kind": "roof"}), plan({"kind": ["balcony"]})):
+    assert refused(bad), bad
 print("ok plan validation")
