@@ -1,0 +1,51 @@
+:root{--tile-r:12px;--control:48px;--surface-active:#756446;--card-r:20px}
+/* ---- интерком ---- */
+.ic-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(10,10,9,.72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.ic-card { width: min(420px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 20px 20px; background: var(--panel); border: 1px solid var(--edge); border-radius: var(--card-r); text-align: center; }
+.ic-avatar { width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-active); }
+.ic-avatar .ic { width: 38px; height: 38px; }
+.ic-avatar.live { box-shadow: 0 0 0 6px rgba(224,199,156,.25); }
+.ic-title { font-size: 22px; font-weight: 600; }
+.ic-sub { font-size: 15px; color: var(--muted); line-height: 1.4; }
+.ic-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; width: 100%; margin-top: 6px; }
+.ic-btn { min-height: var(--control); min-width: 130px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 18px; border-radius: var(--tile-r); background: var(--surface); font-size: 15px; }
+.ic-btn.on { background: var(--surface-active); }
+.ic-btn.danger { background: var(--danger); }
+.ic-btn.ok { background: #2F5A33; }
+.ic-btn .ic { width: 21px; height: 21px; }
+.ic-list { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.ic-peer { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; border-radius: var(--tile-r); background: var(--surface); text-align: left; }
+.ic-peer .ic { width: 22px; height: 22px; color: var(--gold); }
+.ic-peer .ic-name { flex: 1; font-size: 16px; }
+.ic-peer .ic-who { font-size: 13px; color: var(--muted); }
+.ic-error { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: var(--tile-r); background: var(--danger); font-size: 14px; text-align: left; }
+.ic-x { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }
+.ic-x .ic { width: 18px; height: 18px; }
+
+/* ---- видеозвонок ---- */
+.ic-peer-row { display: flex; gap: 8px; width: 100%; }
+.ic-peer-row .ic-peer { flex: 1; min-width: 0; }
+.ic-vid { width: 56px; min-height: 56px; display: flex; align-items: center; justify-content: center; border-radius: var(--tile-r); background: var(--surface); }
+.ic-vid .ic { width: 24px; height: 24px; color: var(--gold); }
+/* #app — слой position: fixed, и всё, что лежит выше него, перекрывает приложение вместе с кнопками.
+   Поэтому видео лежит под #app, а на время видеозвонка само приложение становится прозрачным
+   и показывает только панель звонка. */
+#ic-stage { position: fixed; inset: 0; z-index: 0; display: none; background: #000; }
+body.ic-video #app { z-index: 1; background: transparent; }
+body.ic-video #app > :not(.ic-overlay) { visibility: hidden; }
+#ic-stage.on { display: block; }
+#ic-stage .remote { width: 100%; height: 100%; object-fit: cover; background: #111; }
+#ic-stage.no-remote .remote { visibility: hidden; }
+#ic-stage .local { position: absolute; right: 16px; top: calc(16px + env(safe-area-inset-top)); width: 28vw; max-width: 170px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; border: 1px solid var(--edge); background: #222; transform: scaleX(-1); }
+.ic-overlay.video { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; align-items: flex-end; pointer-events: none; }
+.ic-overlay.video .ic-card { pointer-events: auto; width: min(520px, 100%); padding: 14px 16px 16px; gap: 8px; background: rgba(20, 20, 19, .72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.ic-overlay.video .ic-avatar { display: none; }
+.ic-peer.off { opacity: .55; cursor: default; }
+.btn-icon { position: relative; }
+.ic-badge { position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #D2453A; color: #fff; font-size: 12px; line-height: 18px; text-align: center; font-weight: 600; }
+.ic-peer.miss .ic-name { color: #E7766C; }
+.ic-hist { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.ic-me { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; font-size: 14px; color: var(--muted); }
+.ic-me .ic-x { position: static; width: auto; height: auto; padding: 6px 10px; font-size: 14px; color: var(--gold); }
+
+

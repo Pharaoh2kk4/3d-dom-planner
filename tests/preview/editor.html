@@ -1,0 +1,121 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Редактор плана - тест с имитацией HA</title>
+<style>:root{--primary-background-color:#111418;--card-background-color:#1b1f25;--primary-text-color:#eceff3;--secondary-text-color:#9aa2ae;--divider-color:#2e343d;--primary-color:#3b82d6;--secondary-background-color:#252b33;--error-color:#e06666}
+html,body{margin:0;height:100%}body{display:flex;background:var(--primary-background-color);font-family:Roboto,Segoe UI,sans-serif;color:var(--primary-text-color)}bms-tablet-editor{height:100vh;flex:1;min-width:0}nav{width:200px;flex:none;border-right:1px solid var(--divider-color);background:var(--card-background-color);padding-top:8px}nav div{padding:12px 16px;font-size:14px;opacity:.7}nav div.on{opacity:1;background:#3b82d626;color:var(--primary-color)}nav b{display:block;padding:10px 16px 14px;font-size:18px}@media(max-width:800px){nav{display:none}}</style></head><body>
+<nav><b>Home Assistant</b><div>Обзор</div><div>Энергия</div><div>Журнал</div><div class="on">3D Dom Planner</div><div>Инструменты разработчика</div><div>Настройки</div></nav>
+<bms-tablet-editor></bms-tablet-editor>
+<script type="module">
+// Имитация Home Assistant: настоящего здесь нет, настройки лежат в браузере.
+await import("/panel/editor.js?v="+Date.now());
+const e=(entity_id,name,role)=>({entity_id,name,role,domain:entity_id.split(".")[0],available:true});
+// дом из тестового шаблона: координаты комнат взяты из home_plan.html (60 точек = 1 м)
+const domainOf={light:"light",ac:"climate",radiator:"climate",floor:"climate",sensor_motion:"binary_sensor",sensor_contact:"binary_sensor",tv:"media_player",other:"switch",sensor_air_temp:"sensor",sensor_humidity:"sensor",cover:"cover",sensor_leak:"binary_sensor",sensor_smoke:"binary_sensor",camera:"camera"};
+let n=0;const states={},areas=[],floors=[{name:"Подвал",rooms:[],items:[],devices:{}},{name:"1 этаж",rooms:[],items:[],devices:{}}];
+const r1=v=>Math.round(v*10)/10;
+function room(f,name,x1,x2,y1,y2,list){
+  const id="a"+(++n),ox=f?270:360,oy=f?110:130,x=r1((x1-ox)/60),y=r1((y1-oy)/60),w=r1((x2-x1)/60),h=r1((y2-y1)/60);
+  const entities=list.map(([title,role,state,battery],i)=>{const entity_id=`${domainOf[role]}.${id}_${i}`;states[entity_id]=state;
+    floors[f].devices[entity_id]={x:r1(x+0.7+(i%3)*Math.max(.8,(w-1.4)/2)),y:r1(y+0.7+Math.floor(i/3)*1.1)};
+    return{entity_id,name:title,role,domain:domainOf[role],available:true,...(battery!=null?{battery}:{})}});
+  areas.push({area_id:id,name,floor_name:floors[f].name,entities});
+  floors[f].rooms.push({area_id:id,name,x,y,w,h});
+}
+room(1,"Спальня",330,570,170,410,[["Споты спальни","light","on"],["ТВ спальни","tv","off"],["Подсветка","light","off"],["Шторы спальни","cover","open"],["Спальня Радиатор","radiator","heat",64],["Спальня Температура","sensor_air_temp","21.8",91],["Спальня Влажность","sensor_humidity","44",91],["Датчик окна","sensor_contact","off",88]]);
+room(1,"Гостиная",570,1050,170,410,[["Споты гостиной","light","on"],["Телевизор","tv","off"],["Кондиционер","ac","cool"],["Трек","light","off"],["Температура","sensor_air_temp","22.6",78],["Влажность","sensor_humidity","41",78],["Шторы гостиной","cover","open"],["Подсветка ТВ","light","on"],["Робот-пылесос","other","off"],["Гостиная Радиатор","radiator","heat",52],["Дверь гостиной","cover","open"],["Шторы у кресла","cover","open"]]);
+room(1,"Санузел",330,498,410,650,[["Свет","light","off"],["Зеркало","light","off"],["Датчик воды у ванны","sensor_leak","off",9],["Санузел Тёплый пол","floor","heat"],["Санузел Температура","sensor_air_temp","24.1",83],["Санузел Влажность","sensor_humidity","58",83],["Рулонная штора","cover","open"]]);
+room(1,"Прихожая",498,750,410,650,[["Споты","light","on"],["Входная дверь","cover","closed"],["Подсветка лестницы","light","on"],["Прихожая Тёплый пол","floor","off"],["Прихожая Температура","sensor_air_temp","20.9",37],["Датчик движения","sensor_motion","off",17]]);
+room(1,"Кухня",750,1050,410,650,[["Свет кухни","light","on"],["Холодильник","other","on"],["Плита","other","off"],["Посудомойка","other","off"],["Датчик дыма","sensor_smoke","off",96],["Рабочая зона","light","off"],["Микроволновка","other","off"],["ТВ кухни","tv","off"],["Шторы кухни","cover","open"],["Кухня Тёплый пол","floor","heat"],["Кухня Температура","sensor_air_temp","23.2",70],["Кухня Влажность","sensor_humidity","47",70],["Дверь кухни","cover","open"],["Окно кухни","cover","closed"]]);
+room(0,"Котельная",420,570,190,430,[["Бойлер","other","on"],["Свет котельной","light","off"],["Котельная Температура","sensor_air_temp","25.4",55]]);
+room(0,"Прачечная",570,780,190,430,[["Стиралка","other","on"],["Сушилка","other","off"],["Свет прачечной","light","on"],["Датчик протечки","sensor_leak","off",88],["Прачечная Радиатор","radiator","heat",48]]);
+// двор: зона есть, а комнаты на плане нет
+{const id="a"+(++n);areas.push({area_id:id,name:"Двор",floor_name:"1 этаж",entities:[["Фонарь у входа","light","on"],["Фонарь у спальни","light","off"],["Фонарь у кухни","light","on"],["Домофон у входа","camera","idle"],["Камера у входа","camera","idle"],["Камера во дворе","camera","idle"],["Ворота","cover","closed"]].map(([title,role,state],i)=>{
+  const entity_id=`${domainOf[role]}.${id}_${i}`;states[entity_id]=state;return{entity_id,name:title,role,domain:domainOf[role],available:true}})})}
+const at=(f,type,px,py,rot=0)=>floors[f].items.push({type,x:r1((px-(f?270:360))/60),y:r1((py-(f?110:130))/60),rot});
+[[450,170,0],[900,170,0],[330,622,90],[995,650,0],[1050,300,90]].forEach(([x,y,r])=>at(1,"window",x,y,r));
+[[532,410,0],[632,410,0],[498,546,90],[750,616,90],[593,650,0]].forEach(([x,y,r])=>at(1,"door",x,y,r));
+at(1,"stairs",711,506);at(0,"door",570,226,90);at(0,"stairs",740,310);
+// мебель: тип, этаж, x, y в метрах, поворот и остальное. Обстановка как в первом макете (examples/dom-3d-primer)
+[["bed",1,3.82,2.6,90],["nightstand",1,4.7,1.42,90],["nightstand",1,4.7,3.78,90],["wardrobe",1,1.9,4.63,180],["tvstand",1,1.25,2.6,270,{w:1.4}],["rug",1,3.4,2.6,90],["plant",1,1.4,4.05,0],["picture",1,1.6,1.08,0,{w:.46,look:{h:.58}}],
+ ["tvstand",1,9,1.3,0],["rug",1,9,2.9,0,{w:3.2,d:2}],["coffee",1,9,2.9,0],["sofa",1,9,4.4,180,{w:2.6}],["plant",1,12.55,4.55,0],["plant",1,5.45,1.4,0],["armchair",1,11.3,3.3,110],["picture",1,5.08,2.6,270,{w:.62}],["picture",1,5.08,1.95,270,{w:.4}],
+ ["bath",1,1.95,5.5,0],["toilet",1,3.35,5.45,0],["sink",1,3.0,8.7,180],["rug",1,1.95,6.5,0,{w:.9,d:.6,look:{color:"#e2d7c3"}}],
+ ["hanger",1,3.9,5.95,270],["rug",1,5.4,8.5,0,{w:.9,d:.55,look:{color:"#7a4b3a"}}],["plant",1,4.15,8.6,0],["picture",1,7.3,5.08,0,{look:{h:.62}}],
+ ["kitchen",1,10.3,5.4,0],["dining",1,11.2,7.0,0],["kitchen",1,10.1,8.6,180,{w:1.3,look:{shape:"plain"}}],["panel",1,8.55,9.12,0],["car",1,15.6,7.3,0],
+ ["furnace",0,1.25,2.35,270],["custom",0,1.65,1.21,0,{name:"Полка с банками",w:.9,d:.3,look:{h:1.2,parts:[{s:"box",x:0,y:.76,z:0,w:1,h:.035,d:1,c:"#7a5236",m:"wood"},{s:"box",x:-.38,y:.66,z:-.2,w:.03,h:.1,d:.6,c:"#24272c",m:"metal"},{s:"box",x:.38,y:.66,z:-.2,w:.03,h:.1,d:.6,c:"#24272c",m:"metal"},{s:"cyl",x:-.28,y:.795,z:0,w:.18,h:.17,d:.54,c:"#4a86d0",m:"gloss"},{s:"cyl",x:0,y:.795,z:0,w:.18,h:.2,d:.54,c:"#d0a04a",m:"gloss"},{s:"cyl",x:.28,y:.795,z:0,w:.18,h:.15,d:.54,c:"#6aa06a",m:"gloss"}]}}],["basket",0,5.1,1.35,0]].forEach(([type,f,x,y,rot,more])=>floors[f].items.push({type,x,y,rot,...more}));
+// приборы на свои места
+const put=(f,title,x,y,rot)=>{const e=areas.flatMap(a=>a.entities).find(e=>e.name===title);floors[f].devices[e.entity_id]=rot===undefined?{x,y}:{x,y,rot}};
+put(1,"Телевизор",9,1.3,0);put(1,"ТВ спальни",1.2,2.6,270);put(1,"Кондиционер",12.82,1.7,90);put(1,"Холодильник",12.55,5.45,0);
+put(1,"Трек",9,1.12);put(1,"Подсветка ТВ",8.3,1.12);put(1,"Подсветка",4.85,2.6);put(1,"Робот-пылесос",6.35,1.3,0);put(1,"Шторы спальни",3,1.1);put(1,"Шторы кухни",12.1,8.85);
+put(1,"Зеркало",3,8.88);put(1,"Датчик воды у ванны",2.95,6.2);put(1,"Подсветка лестницы",7.4,6.6);put(1,"Рабочая зона",10.3,5.12);put(1,"Микроволновка",10.1,8.62,180);put(1,"ТВ кухни",12.9,7,90);
+put(1,"Фонарь у входа",6.9,10.1);put(1,"Фонарь у спальни",.1,3);put(1,"Фонарь у кухни",14.2,7.6);put(1,"Домофон у входа",4.55,9.15);put(1,"Камера у входа",8.2,9.15);put(1,"Камера во дворе",13.15,5.7);put(1,"Ворота",15.6,11.3);
+put(1,"Плита",11.85,5.4,0);put(1,"Посудомойка",8.75,5.4,0);put(1,"Температура",12.6,1.5);put(1,"Влажность",12.6,1.9);put(1,"Шторы гостиной",9,1.0);put(1,"Шторы у кресла",12.85,3.5);put(1,"Рулонная штора",1.15,8.5);put(1,"Датчик окна",3.75,1.05);
+// отопление и датчики в каждой комнате
+put(1,"Спальня Радиатор",3,1.1);put(1,"Спальня Температура",4.25,1.1);put(1,"Спальня Влажность",4.65,1.1);put(1,"Гостиная Радиатор",10.45,1.1);put(1,"Санузел Тёплый пол",3.7,7.9);put(1,"Санузел Температура",1.1,6.9);put(1,"Санузел Влажность",1.1,7.3);
+put(1,"Прихожая Тёплый пол",3.9,7.8);put(1,"Прихожая Температура",6.2,8.9);put(1,"Датчик движения",4.3,5.1);put(1,"Кухня Тёплый пол",8.1,7.3);put(1,"Кухня Температура",8.1,6.3);put(1,"Кухня Влажность",8.1,6.7);
+put(0,"Котельная Температура",3.4,4.4);put(0,"Прачечная Радиатор",6.3,1.1);
+// двери и окно с мотором: привод стоит на самом проёме, а не на полу
+{const e=areas.flatMap(a=>a.entities).find(e=>e.name==="Входная дверь");delete floors[1].devices[e.entity_id];floors[1].items.find(i=>i.type==="door"&&i.x===r1((593-270)/60)&&i.rot===0).motor=e.entity_id}
+for(const [name,type,px,py] of [["Дверь гостиной","door",632,410],["Дверь кухни","door",750,616],["Окно кухни","window",995,650]]){const e=areas.flatMap(a=>a.entities).find(e=>e.name===name);delete floors[1].devices[e.entity_id];floors[1].items.find(i=>i.type===type&&i.x===r1((px-270)/60)&&i.y===r1((py-110)/60)).motor=e.entity_id}
+put(0,"Свет прачечной",4.9,2.6);put(0,"Бойлер",1.6,4.35);put(0,"Стиралка",3.92,3.5,270);put(0,"Сушилка",3.92,4.2,270);put(0,"Датчик протечки",4.5,3.85);put(1,"Датчик дыма",10.5,6.8);
+if(!localStorage.getItem("fake-home"))localStorage.setItem("fake-home",JSON.stringify({id:"home",name:"Тест",rooms:{},plan:{floors}}));
+// в сохранённый дом новые камеры добавляем один раз, остальную расстановку не трогаем
+if(!localStorage.getItem("fake-cameras")){const home=JSON.parse(localStorage.getItem("fake-home")),mine=home.plan?.floors.find(f=>f.name==="1 этаж");
+  if(mine)for(const e of areas.at(-1).entities)if(e.role==="camera")mine.devices[e.entity_id]??=floors[1].devices[e.entity_id];
+  localStorage.setItem("fake-home",JSON.stringify(home));localStorage.setItem("fake-cameras","1")}
+// ванна переехала к стене, подсветка к телевизору: в сохранённом доме двигаем только то, что стоит на прежних местах
+if(!localStorage.getItem("fake-tidy")){const home=JSON.parse(localStorage.getItem("fake-home")),mine=home.plan?.floors.find(f=>f.name==="1 этаж"),near=(o,x,y)=>o&&Math.hypot(o.x-x,o.y-y)<.12;
+  if(mine){const bath=mine.items.find(i=>i.type==="bath"&&near(i,1.45,7.9)),rug=mine.items.find(i=>i.type==="rug"&&near(i,2.35,7.5));
+    if(bath){Object.assign(bath,{x:1.95,y:5.5,rot:0});if(rug)Object.assign(rug,{x:1.95,y:6.5,rot:0});
+      for(const [name,x,y] of [["Датчик воды у ванны",2.05,8.6],["Санузел Температура",1.1,6.1],["Санузел Влажность",1.1,6.5]]){const id=areas.flatMap(a=>a.entities).find(e=>e.name===name).entity_id;if(near(mine.devices[id],x,y))mine.devices[id]=floors[1].devices[id]}}
+    const id=areas.flatMap(a=>a.entities).find(e=>e.name==="Подсветка ТВ").entity_id;if(near(mine.devices[id],6.9,1.12))mine.devices[id]=floors[1].devices[id]}
+  localStorage.setItem("fake-home",JSON.stringify(home));localStorage.setItem("fake-tidy","1")}
+// лампа прачечной висела над самым началом лестницы
+if(!localStorage.getItem("fake-cellar-lamp")){const home=JSON.parse(localStorage.getItem("fake-home")),mine=home.plan?.floors.find(f=>f.name==="Подвал"),id=areas.flatMap(a=>a.entities).find(e=>e.name==="Свет прачечной").entity_id,p=mine?.devices[id];
+  if(p&&Math.hypot(p.x-6.3,p.y-1.7)<.12)mine.devices[id]=floors[0].devices[id];
+  localStorage.setItem("fake-home",JSON.stringify(home));localStorage.setItem("fake-cellar-lamp","1")}
+// шторы, которые появились в тестовом доме позже: в сохранённый дом добавляем по одному разу
+for(const [flag,name] of [["fake-curtain","Шторы у кресла"],["fake-blind","Рулонная штора"],["fake-gate","Ворота"],["fake-contact","Датчик окна"]]){if(localStorage.getItem(flag))continue;
+  const home=JSON.parse(localStorage.getItem("fake-home")),mine=home.plan?.floors.find(f=>f.name==="1 этаж"),id=areas.flatMap(a=>a.entities).find(e=>e.name===name).entity_id;
+  if(mine&&!mine.devices[id])mine.devices[id]=floors[1].devices[id];localStorage.setItem("fake-home",JSON.stringify(home));localStorage.setItem(flag,"1")}
+// машина во дворе и кондиционер подальше от штор: тоже один раз
+if(!localStorage.getItem("fake-car")){const home=JSON.parse(localStorage.getItem("fake-home")),mine=home.plan?.floors.find(f=>f.name==="1 этаж"),id=areas.flatMap(a=>a.entities).find(e=>e.name==="Кондиционер").entity_id;
+  if(mine){if(!mine.items.some(i=>i.type==="car"))mine.items.push({type:"car",x:15.6,y:7.3,rot:0});const p=mine.devices[id];if(p&&Math.hypot(p.x-12.82,p.y-2.2)<.12)mine.devices[id]=floors[1].devices[id]}
+  localStorage.setItem("fake-home",JSON.stringify(home));localStorage.setItem("fake-car","1")}
+// три устройства, которых ещё нет на плане, и одно пропавшее: торшер заменили новым, а план помнит старый
+for(const [zone,i,title,role,state] of [["Гостиная",90,"Торшер","light","off"],["Гостиная",91,"Розетка 3","other","on"],["Спальня",90,"Датчик двери","sensor_contact","off"]]){
+  const a=areas.find(a=>a.name===zone),entity_id=`${domainOf[role]}.${a.area_id}_${i}`;states[entity_id]=state;a.entities.push({entity_id,name:title,role,domain:domainOf[role],available:true})}
+if(!localStorage.getItem("fake-lost")){const home=JSON.parse(localStorage.getItem("fake-home")),mine=home.plan?.floors.find(f=>f.name==="1 этаж");
+  if(mine){mine.devices["light.staryy_torsher"]={x:5.45,y:3.6};home.plan.names={...home.plan.names,"light.staryy_torsher":"Торшер"}}
+  localStorage.setItem("fake-home",JSON.stringify(home));localStorage.setItem("fake-lost","1")}
+// как на объектах: телевизор и кондиционер гостиной за одним ИК-пультом, плита и микроволновка обычные, датчик движения включает свет
+{const all=()=>areas.flatMap(a=>a.entities),id=n=>all().find(e=>e.name===n).entity_id,living=areas.find(a=>a.name==="Гостиная"),hall=areas.find(a=>a.name==="Прихожая"),ir="infrared."+living.area_id+"_95",plain={"Плита":"stove","Микроволновка":"microwave"};
+  states[ir]="unknown";living.entities.push({entity_id:ir,name:"ИК-пульт гостиной",role:"remote",domain:"infrared",available:true});
+  if(!localStorage.getItem("fake-plain")){const home=JSON.parse(localStorage.getItem("fake-home"));
+    for(const f of home.plan?.floors||[]){for(const [n,type] of Object.entries(plain)){const at=f.devices[id(n)];if(at){delete f.devices[id(n)];f.items.push({type,x:at.x,y:at.y,rot:at.rot||0})}}
+      if(f.name==="1 этаж")f.devices[ir]??={x:12.9,y:2.6}}
+    const r=home.rooms??={},add=(a,key,v)=>{const m=r[a.area_id]??={};m[key]={...v,...m[key]}};
+    add(living,"via",{[id("Телевизор")]:ir,[id("Кондиционер")]:ir});add(hall,"drives",{[id("Датчик движения")]:[id("Споты")]});
+    localStorage.setItem("fake-home",JSON.stringify(home));localStorage.setItem("fake-plain","1")}
+  for(const a of areas)a.entities=a.entities.filter(e=>!plain[e.name])}
+localStorage.setItem("fake-areas",JSON.stringify(areas.map(a=>({...a,entities:a.entities.map(e=>({...e,state:states[e.entity_id]}))}))));
+const scenes={"scene.kino":"Кино","scene.utro":"Доброе утро","scene.noch":"Спокойной ночи","script.gosti":"Встреча гостей"};
+const ready={open_cover:"open",close_cover:"closed",open_valve:"open",close_valve:"closed",turn_on:"on",turn_off:"off"};
+let hass={states:Object.fromEntries(Object.entries(states).map(([k,v])=>[k,{state:v,attributes:k.startsWith("sensor")?{unit_of_measurement:"°C"}:{}}]).concat(Object.entries(scenes).map(([k,v])=>[k,{entity_id:k,state:"unknown",attributes:{friendly_name:v}}]))),
+ // прибор отвечает не сразу, а новое состояние приходит новым объектом, как в настоящем Home Assistant
+ callService:async(d,s,{entity_id,hvac_mode})=>{window.lastCall=[d,s,entity_id];await new Promise(r=>setTimeout(r,350));const st=hass.states[entity_id];if(!st||st.state==="unavailable")return;
+  const state=hvac_mode??ready[s]??(d==="cover"?(st.state==="open"?"closed":"open"):st.state==="off"?"on":"off");hass=window.hass={...hass,states:{...hass.states,[entity_id]:{...st,state}}};ed.hass=hass},
+ // поиск связей Home Assistant: датчик движения стоит в автоматизации света прихожей
+ callWS:async m=>{const id=n=>areas.flatMap(a=>a.entities).find(e=>e.name===n)?.entity_id;return m.type!=="search/related"?{}:m.item_type==="automation"?{entity:[id("Датчик движения"),id("Споты"),id("Подсветка лестницы")]}:m.item_id===id("Датчик движения")?{automation:["automation.svet_v_prihozhey"]}:{}},
+ fetchWithAuth:async()=>({ok:false}),
+ connection:{sendMessagePromise:async m=>{
+  const home=JSON.parse(localStorage.getItem("fake-home")||'{"id":"home","name":"Тест","rooms":{}}');
+  if(m.type==="bms_tablet/config")return{home,backgrounds:{},version:"test",entity_id:"sensor.test"};
+  if(m.type==="bms_tablet/areas")return{areas,catalog:[]};
+  if(m.type==="bms_tablet/home/update"){for(const[k,v]of Object.entries(m.patch)){if(k==="scenes")home.scenes={...home.scenes,...v};
+     else if(k==="rooms")for(const[id,room]of Object.entries(v)){const mine=(home.rooms??={})[id]??={};for(const[key,x]of Object.entries(room)){if(x&&typeof x==="object"&&!Array.isArray(x)){mine[key]={...mine[key],...x};for(const n in mine[key])if(mine[key][n]===null)delete mine[key][n]}else mine[key]=x}}
+     else home[k]=v}localStorage.setItem("fake-home",JSON.stringify(home));return{}}
+  return{};
+ }}};
+window.hass=hass;const ed=document.querySelector("bms-tablet-editor");ed.hass=hass;
+// сразу открываем вкладку плана на первом этаже
+const go=setInterval(()=>{const tab=ed.shadowRoot.querySelector('[data-id="plan"]');if(!tab)return;clearInterval(go);tab.click();
+  const wait=setInterval(()=>{const P=ed._plan;if(!P?.el.isConnected)return;clearInterval(wait);P.floor=Math.max(0,P.plan.floors.findIndex(f=>f.name==="1 этаж"));P.tool="move";P.view="3d";P.render()},100)},100);
+</script></body></html>

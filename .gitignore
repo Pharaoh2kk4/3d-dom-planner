@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.DS_Store
+# секреты: не коммитить
+bms_tablet_turn.json
+bms_tablet_ice.json
+.storage/
+addons.json
+
+# собирается командой: python tests/preview/bundle.py
+/demo/
+# собирается командой: python build.py в этой папке
+/examples/dom-3d-primer/prez/BMS-Dom.html
+
+# служебное
+.claude/
+.claude-flow/

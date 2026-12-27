@@ -1,0 +1,518 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "rooms",
+  "items",
+  "doors",
+  "windows",
+  "notes"
+ ],
+ "properties": {
+  "rooms": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "room",
+     "name",
+     "points",
+     "objects"
+    ],
+    "properties": {
+     "room": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "Номер комнаты из задания МЕБЕЛЬ, для этажа с нуля null"
+     },
+     "name": {
+      "type": "string"
+     },
+     "points": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "description": "Углы [x, y] по часовой стрелке, только для этажа с нуля",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      }
+     },
+     "objects": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "device",
+        "x",
+        "y",
+        "wall",
+        "faces",
+        "width",
+        "depth",
+        "sure",
+        "name",
+        "height",
+        "shape",
+        "color",
+        "color2",
+        "material",
+        "parts"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "bed",
+          "nightstand",
+          "sofa",
+          "armchair",
+          "chair",
+          "coffee",
+          "dining",
+          "desk",
+          "wardrobe",
+          "shelf",
+          "dresser",
+          "tvstand",
+          "kitchen",
+          "bath",
+          "shower",
+          "toilet",
+          "sink",
+          "hanger",
+          "rug",
+          "plant",
+          "tv",
+          "ac",
+          "radiator",
+          "fridge",
+          "stove",
+          "washer",
+          "dryer",
+          "dishwasher",
+          "boiler",
+          "custom",
+          "lamp",
+          "spots",
+          "track",
+          "strip",
+          "sconce",
+          "floorlamp",
+          "stairlight",
+          "curtain",
+          "roller",
+          "motor",
+          "camera",
+          "doorbell",
+          "speaker",
+          "convector",
+          "thermostat",
+          "microwave",
+          "furnace",
+          "robot",
+          "box",
+          "sensor"
+         ]
+        },
+        "device": {
+         "type": [
+          "number",
+          "null"
+         ],
+         "description": "Номер прибора Home Assistant из задания; null, если это просто мебель"
+        },
+        "x": {
+         "type": "number"
+        },
+        "y": {
+         "type": "number"
+        },
+        "wall": {
+         "type": "number"
+        },
+        "faces": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "width": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "depth": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sure": {
+         "type": "boolean"
+        },
+        "name": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Название, обязательно для custom"
+        },
+        "height": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "shape": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "enum": [
+          "straight",
+          "left",
+          "right",
+          "rect",
+          "round",
+          "doors",
+          "sliding",
+          "mirror",
+          null
+         ]
+        },
+        "color": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "#rrggbb"
+        },
+        "color2": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "#rrggbb"
+        },
+        "material": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "enum": [
+          "matte",
+          "gloss",
+          "wood",
+          "cloth",
+          "leather",
+          "metal",
+          "glass",
+          null
+         ]
+        },
+        "parts": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "shape",
+           "x",
+           "y",
+           "z",
+           "width",
+           "height",
+           "depth",
+           "axis",
+           "color",
+           "material"
+          ],
+          "properties": {
+           "shape": {
+            "type": "string",
+            "enum": [
+             "box",
+             "cylinder",
+             "ball"
+            ]
+           },
+           "x": {
+            "type": "number"
+           },
+           "y": {
+            "type": "number"
+           },
+           "z": {
+            "type": "number"
+           },
+           "width": {
+            "type": "number"
+           },
+           "height": {
+            "type": "number"
+           },
+           "depth": {
+            "type": "number"
+           },
+           "axis": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "enum": [
+             "x",
+             "z",
+             null
+            ]
+           },
+           "color": {
+            "type": "string"
+           },
+           "material": {
+            "type": "string",
+            "enum": [
+             "matte",
+             "gloss",
+             "wood",
+             "cloth",
+             "leather",
+             "metal",
+             "glass"
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "doors": {
+   "type": [
+    "array",
+    "null"
+   ],
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "x",
+     "y",
+     "width"
+    ],
+    "properties": {
+     "x": {
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     },
+     "width": {
+      "type": "number"
+     }
+    }
+   }
+  },
+  "windows": {
+   "type": [
+    "array",
+    "null"
+   ],
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "x",
+     "y",
+     "width"
+    ],
+    "properties": {
+     "x": {
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     },
+     "width": {
+      "type": "number"
+     }
+    }
+   }
+  },
+  "notes": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "items": {
+   "type": [
+    "array",
+    "null"
+   ],
+   "description": "Только для задания ВИД ПРЕДМЕТОВ",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "item",
+     "height",
+     "shape",
+     "color",
+     "color2",
+     "material",
+     "parts"
+    ],
+    "properties": {
+     "item": {
+      "type": "number"
+     },
+     "height": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "shape": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "straight",
+       "left",
+       "right",
+       "rect",
+       "round",
+       "doors",
+       "sliding",
+       "mirror",
+       null
+      ]
+     },
+     "color": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "#rrggbb"
+     },
+     "color2": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "#rrggbb"
+     },
+     "material": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "matte",
+       "gloss",
+       "wood",
+       "cloth",
+       "leather",
+       "metal",
+       "glass",
+       null
+      ]
+     },
+     "parts": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "shape",
+        "x",
+        "y",
+        "z",
+        "width",
+        "height",
+        "depth",
+        "axis",
+        "color",
+        "material"
+       ],
+       "properties": {
+        "shape": {
+         "type": "string",
+         "enum": [
+          "box",
+          "cylinder",
+          "ball"
+         ]
+        },
+        "x": {
+         "type": "number"
+        },
+        "y": {
+         "type": "number"
+        },
+        "z": {
+         "type": "number"
+        },
+        "width": {
+         "type": "number"
+        },
+        "height": {
+         "type": "number"
+        },
+        "depth": {
+         "type": "number"
+        },
+        "axis": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "enum": [
+          "x",
+          "z",
+          null
+         ]
+        },
+        "color": {
+         "type": "string"
+        },
+        "material": {
+         "type": "string",
+         "enum": [
+          "matte",
+          "gloss",
+          "wood",
+          "cloth",
+          "leather",
+          "metal",
+          "glass"
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

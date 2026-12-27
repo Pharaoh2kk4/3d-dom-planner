@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>BMS Дом: живая презентация</title>
+<meta name="claude:search" content="Интерактивная презентация умного дома BMS. Слева короткий рассказ по шагам, справа живая 3D-модель дома: свет, двери, окна, шторы, техника, комнаты, подвал, погода, прогулка от первого лица и настенный дашборд. Всё можно нажимать. Тёмный графит с золотом. Данные условные.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Onest;src:url(bms/onest_regular.ttf);font-weight:400}
+@font-face{font-family:Onest;src:url(bms/onest_semibold.ttf);font-weight:600}
+:root{color-scheme:dark;--bg:#1b1b1a;--field:#272725;--line:#3b3b38;--ink:#f4f3ed;--soft:#c2c0b9;--gold:#e0c79c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Onest,system-ui,sans-serif;overflow:hidden;display:grid;grid-template:minmax(0,1fr)/minmax(320px,29vw) minmax(0,1fr)}
+button{font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:14px;min-height:46px;padding:9px 18px;cursor:pointer}
+button:hover{background:#32322f}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.main{background:var(--gold);border-color:var(--gold);color:#262014;font-weight:600}
+.main:hover{background:#ecd8b4}
+#tell{display:flex;flex-direction:column;padding:26px 28px 24px;overflow:auto;gap:18px}
+#logo{height:44px;align-self:flex-start}
+#text{margin:auto 0;animation:come .35s ease-out}
+@keyframes come{from{opacity:0;translate:0 12px}}
+h1{font-size:clamp(28px,2.7vw,42px);line-height:1.08;font-weight:600;margin:0 0 14px;text-wrap:balance}
+p{margin:0 0 12px;color:var(--soft);max-width:44ch}
+#task{display:flex;gap:12px;align-items:center;background:var(--field);border-radius:16px;padding:13px 16px;margin-top:20px}
+#task i{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--gold);display:grid;place-items:center;transition:background .25s}
+#task i svg{width:15px;opacity:0;scale:.4;transition:.25s}
+#task.done i{background:var(--gold)}#task.done i svg{opacity:1;scale:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chips button{padding:8px 14px;min-height:44px}
+.chips .on{background:#5d4f36;border-color:var(--gold)}
+#steps{display:flex;gap:5px}
+#steps button{flex:1;background:none;border:0;padding:0;min-height:30px;border-radius:6px}
+#steps button::after{content:"";display:block;height:4px;border-radius:2px;background:#4a4a46;transition:background .25s}
+#steps button.was::after{background:#8f8063}#steps button.now::after{background:var(--gold)}
+#nav{display:flex;gap:10px}#nav .main{flex:1}
+#stage{position:relative;background:#0c1015;overflow:hidden}
+#stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;transform-origin:0 0}
+#kinds[hidden]{display:none}
+#stage.desk{background:radial-gradient(circle at 50% 40%,#4a3f2c,#1f1c17 70%)}
+#stage.desk iframe{outline:10px solid #0b0b0b;box-shadow:0 0 0 11px #57534a,0 30px 80px #000a}
+#wait{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:14px;background:#0f1318;padding:24px;transition:opacity .5s,visibility .5s}
+#wait.off{opacity:0;visibility:hidden}
+#wait span{width:150px;height:4px;border-radius:2px;background:#33363a;margin:auto;overflow:hidden}
+#wait span::after{content:"";display:block;width:40%;height:100%;background:var(--gold);animation:run 1.3s infinite ease-in-out}
+@keyframes run{from{translate:-100%}to{translate:260%}}
+/* свободный режим: дом на весь экран, сверху узкая полоска */
+#bar{display:none;gap:8px;padding:8px 12px;align-items:center;border-bottom:1px solid var(--line)}
+#bar button{padding:6px 14px;min-height:44px}
+#bar .on{background:#5d4f36;border-color:var(--gold)}
+#bar #back{margin-left:auto}
+body.free{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}
+body.free #tell{display:none}body.free #bar{display:flex}
+@media(max-width:820px),(orientation:portrait){
+  body{grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
+  #tell{order:2;max-height:52dvh;padding:16px 18px max(14px,env(safe-area-inset-bottom));gap:12px}
+  #logo{display:none}#text{margin:0}
+  h1{font-size:25px;margin-bottom:8px}p{font-size:15px;margin-bottom:8px;max-width:none}
+  #task{margin-top:10px;padding:10px 14px}
+  #tell{gap:8px}body.big #text p{display:none}body.big #text h1{font-size:20px;margin:0}body.big #task{margin-top:8px}
+  #steps button{min-height:22px}
+  #bar{padding:6px;gap:5px}#bar button{padding:6px 10px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){#text{animation:none}}
+</style>
+</head>
+<body>
+<section id="tell" aria-live="polite">
+  <img id="logo" src="bms/bms_wordmark.png" alt="BMS Smart Home">
+  <div id="text"></div>
+  <div id="steps" role="group" aria-label="Шаги"></div>
+  <div id="nav"></div>
+</section>
+<div id="bar">
+  <button data-page="plan">Дом</button><button data-page="walk">Прогулка</button><button data-page="wall">Дашборд</button>
+  <button id="back">К рассказу</button>
+</div>
+<main id="stage"><div id="wait"><b id="waittext"></b><span></span></div></main>
+<!--PAGES-->
+<script>
+{
+const $=id=>document.getElementById(id);
+// страницы дома: соседние файлы или, в варианте одним файлом, лежат здесь же
+const seeded=(doc,seed)=>doc.replace("<head>",()=>"<head><script>window.SEED="+JSON.stringify(seed).replace(/</g,"\\u003c")+"<\/script>");
+const saved={localStorage:{},sessionStorage:{}}; // память страниц, если браузер не даёт им свою
+const inside=$("pages")?JSON.parse($("pages").textContent):null;
+const EVENING={time:"dusk",sky:"clear"};
+const base=[["env",{v:EVENING}],["scene",{lights:["S1","S3","S4","S6","S7","S11","S14"],curtains:{"Спальня":100,"Гостиная":50,"Кухня":100}}]];
+const view=(mode,...more)=>[["floor",{n:0}],["leave",{}],["mode",{v:mode}],...more];
+const changed=(a,b,key)=>JSON.stringify(a[key])!==JSON.stringify(b[key]);
+const STEPS=[
+ {name:"Начало",title:"Весь дом на одном экране",text:["Это живая модель: свет, двери, шторы и техника в ней работают.","Пройдите восемь коротких шагов или сразу нажимайте на всё подряд."],quiet:1,cmd:view("over",...base),
+  buttons:[["Начать","next",1],["Сразу покликать","free"]]},
+ {name:"Свет",title:"Свет включается там, где висит",text:["Нажмите на выключатель на стене, на светильник или на подпись. Лампа освещает только свою комнату, на улицу свет выходит через окна."],
+  task:"Включите или выключите любой свет",cmd:view("switches",["env",{v:{time:"night",sky:"clear"}}]),done:(a,b)=>changed(a,b,"groups")},
+ {name:"Двери и окна",title:"Видно, что открыто",text:["Двери, окна и шторы открываются прямо в доме. Откройте окно в гостиной, и кондиционер сам встанет на паузу."],
+  task:"Откройте дверь, окно или шторы",cmd:view("openings",["env",{v:{time:"day",sky:"clear"}}]),done:(a,b)=>changed(a,b,"opens")||changed(a,b,"curtains")},
+ {name:"Приборы",title:"У каждого прибора своя карточка",text:["Нажмите на кондиционер, плиту или посудомойку. Карточка с кнопками всплывёт прямо над прибором."],
+  task:"Нажмите на любой прибор",cmd:view("devices",["env",{v:{time:"day",sky:"clear"}}]),done:(a,b)=>/^dev/.test(b.view.card||"")||changed(a,b,"devs")},
+ {name:"Комната",title:"Нажмите на пол, и комната станет ближе",text:["Остальной дом потемнеет, а у каждой вещи появится подпись. Кнопка «Изнутри» ставит вас в центр комнаты: оглядывайтесь пальцем или мышью."],
+  task:"Откройте комнату и посмотрите изнутри",cmd:view("over",["env",{v:EVENING}]),done:(a,b)=>b.view.inside},
+ {name:"Этажи",title:"Лестница ведёт на другой этаж",text:["Нажмите на ступени. В подвале котельная с бойлером и прачечная."],
+  task:"Спуститесь в подвал",cmd:view("over",["env",{v:EVENING}]),done:(a,b)=>b.view.level===1},
+ {name:"Погода",title:"За окном то же, что на улице",text:["Время суток и погода в доме меняются вместе с настоящими. Здесь их можно выбрать вручную."],
+  chips:1,task:"Поменяйте время или погоду",cmd:view("over",["env",{v:{time:"dusk",sky:"snow"}}])},
+ {name:"Прогулка",title:"Пройдитесь по дому сами",text:["На телефоне ведите джойстиком, на компьютере ходите клавишами W A S D. Двери и свет вблизи тоже нажимаются."],
+  task:"Пройдите несколько шагов",page:"walk",done:(a,b)=>a.view.at&&b.view.at&&Math.hypot(a.view.at[0]-b.view.at[0],a.view.at[1]-b.view.at[1])>1.4},
+ {name:"Дашборд",title:"Один дашборд на все экраны",text:["На стене, в телефоне и на ноутбуке он выглядит по-разному, а дом один. Включите свет карточкой, и он загорится в модели."],devices:1,
+  task:"Откройте любую комнату или раздел",page:"wall",done:(a,b)=>b.wall&&(b.wall.room||b.wall.view!=="home")},
+ {name:"Дальше",title:"Дальше: такой дом по любому плану",text:["Сейчас это макет: показания условные, настоящие устройства не подключены.","В готовом варианте дом рисуется в Home Assistant, а планшет его показывает и управляет. Следующий шаг: редактор, где из плана квартиры собирается дом с такой же детализацией."],
+  quiet:1,cmd:view("over",["env",{v:EVENING}]),buttons:[["Покликать самому","free",1],["Сначала","first"]]},
+];
+let at=0,free=false,page="",frame=null,ready=false,since=0,start=null,state=null,slow=0;
+const env={time:"dusk",sky:"snow"};
+const solved=new Set();
+const send=(t,more={})=>frame?.contentWindow?.postMessage({cmd:{t,...more}},"*");
+
+function open(next){
+  page=next;ready=false;state=start=null;frame?.remove();
+  $("wait").classList.remove("off");$("waittext").textContent={plan:"Строим дом",walk:"Заходим в дом",wall:"Включаем планшет"}[next];
+  frame=document.createElement("iframe");
+  frame.title={plan:"3D-модель дома",walk:"Прогулка по дому",wall:"Настенный дашборд"}[next];frame.allow="fullscreen";
+  frame.name=next==="walk"?(free?"?walk":"?walk&tour"):next==="wall"?(free||small()?"?":"?view="+kind):free?"?plan":"?plan&tour";
+  const file=next==="wall"?"wall.html":"home_plan.html";
+  if(inside)frame.srcdoc=next==="wall"?seeded(inside.wall,saved).replace("__HOME__",()=>JSON.stringify(inside.home).replace(/</g,"\\u003c")):seeded(inside.home,saved);else frame.src=file;
+  $("stage").prepend(frame);dress();
+  clearTimeout(slow);slow=setTimeout(()=>{if(!ready)$("waittext").textContent="Дом загружается дольше обычного. Проверьте интернет: 3D-библиотека берётся из сети."},20000);
+  paintBar();
+}
+function arrived(){
+  ready=true;clearTimeout(slow);setup();setTimeout(()=>$("wait").classList.add("off"),page==="plan"?700:300);
+}
+// привести дом в вид, нужный шагу
+function setup(){
+  since=performance.now();start=null;
+  if(page!=="plan")return;
+  const s=STEPS[at];send("tour",{on:!free,quiet:!free&&!!s.quiet});
+  if(free)send("mode",{v:"over"});else for(const [t,more] of s.cmd)send(t,more);
+}
+function show(n){
+  at=Math.max(0,Math.min(STEPS.length-1,n));free=false;document.body.classList.remove("free");document.body.classList.toggle("big",STEPS[at].page==="wall");
+  const s=STEPS[at];
+  $("text").innerHTML=`<h1>${s.title}</h1>${s.text.map(t=>`<p>${t}</p>`).join("")}`+
+    (s.chips?`<div class="chips" id="chips"></div>`:"")+(s.devices?`<div class="chips" id="kinds"></div>`:"")+
+    (s.task?`<div id="task" class="${solved.has(at)?"done":""}"><i><svg viewBox="0 0 16 16" fill="none" stroke="#262014" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.5 3.5L13 4.5"/></svg></i><span>${s.task}</span></div>`:"");
+  $("text").style.animation="none";$("text").offsetWidth;$("text").style.animation="";$("tell").scrollTop=0;
+  $("steps").innerHTML=STEPS.map((x,i)=>`<button data-step="${i}" class="${i===at?"now":i<at?"was":""}" title="${x.name}" aria-label="${x.name}"${i===at?' aria-current="step"':""}></button>`).join("");
+  $("nav").innerHTML=s.buttons?s.buttons.map(([t,to,main])=>`<button data-to="${to}"${main?' class="main"':""}>${t}</button>`).join(""):
+    `<button data-to="prev">Назад</button><button data-to="next" class="main">Дальше</button>`;
+  if(s.devices)paintKinds();else dress();
+  if(s.chips){Object.assign(env,{time:"dusk",sky:"snow"});paintChips()}
+  const need=s.page||"plan";
+  if(page!==need||!frame||frame.name==="?plan"||frame.name==="?walk"&&need==="walk"||frame.name==="?"&&!small())open(need);else if(ready)setup();
+}
+// дашборд в рамке выбранного устройства; на самом телефоне рамка не нужна
+const KINDS={tablet:["Планшет",1180,760],phone:["Телефон",390,800],laptop:["Ноутбук",1440,860]};let kind="tablet";
+const small=()=>matchMedia("(max-width:820px),(orientation:portrait)").matches;
+function paintKinds(){$("kinds").hidden=small();$("kinds").innerHTML=Object.entries(KINDS).map(([k,[n]])=>`<button data-kind="${k}" class="${k===kind?"on":""}" aria-pressed="${k===kind}">${n}</button>`).join("");dress()}
+function dress(){
+  if(!frame)return;const box=$("stage"),on=page==="wall"&&!free&&!small();box.classList.toggle("desk",on);
+  if(!on){frame.style.cssText="";return}
+  const [,w,h]=KINDS[kind],k=Math.min((box.clientWidth-56)/w,(box.clientHeight-56)/h);
+  frame.style.cssText=`width:${w}px;height:${h}px;left:${(box.clientWidth-w*k)/2}px;top:${(box.clientHeight-h*k)/2}px;transform:scale(${k});border-radius:${kind==="phone"?44:20}px`;
+}
+addEventListener("resize",dress);
+function paintChips(){
+  $("chips").innerHTML=[["time","dawn","Восход"],["time","day","День"],["time","dusk","Закат"],["time","night","Ночь"],["sky","clear","Ясно"],["sky","rain","Дождь"],["sky","snow","Снег"]]
+    .map(([k,v,n])=>`<button data-k="${k}" data-v="${v}" class="${env[k]===v?"on":""}" aria-pressed="${env[k]===v}">${n}</button>`).join("");
+}
+function goFree(next="plan"){
+  free=true;document.body.classList.add("free");
+  if(page===next&&page==="plan"&&ready)setup();else open(next);
+  paintBar();
+}
+function paintBar(){document.querySelectorAll("#bar [data-page]").forEach(b=>b.classList.toggle("on",b.dataset.page===page))}
+function solve(){if(free||solved.has(at))return;solved.add(at);$("task")?.classList.add("done")}
+
+addEventListener("message",e=>{
+  const d=e.data;if(!d||!frame)return;
+  if(d.keep){const [k,n,v]=d.keep;if(saved[k]&&e.source===frame.contentWindow)v===null?delete saved[k][n]:saved[k][n]=v;return}
+  if(d.go){ // кнопки внутри самого дома: прогулка, дашборд, план
+    if(free)return open(d.go);
+    const n=STEPS.findIndex(s=>(s.page||"plan")===d.go&&s.page);return n>=0?show(n):goFree(d.go)}
+  if(e.source!==frame.contentWindow||!d.state&&!d.wall)return;
+  state={...state,...d.state,...(d.wall?{wall:d.wall}:{})};
+  if(!ready)arrived();
+});
+// задание выполнено, когда дом изменился после того, как шаг успел приготовиться
+setInterval(()=>{
+  if(free||!ready||!state)return;const s=STEPS[at];if(!s.done||solved.has(at))return;
+  if(performance.now()-since<1400)return;
+  if(!start){start=state;return}
+  if(start!==state&&s.done(start,state))solve();
+},200);
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+  if(d.step)show(+d.step);
+  if(d.page)goFree(d.page);
+  if(b.id==="back")show(at);
+  if(d.kind){kind=d.kind;open("wall");paintKinds()}
+  if(d.k){env[d.k]=d.v;send("env",{v:{...env}});paintChips();solve()}
+  if(d.to==="next")show(at+1);if(d.to==="prev")show(at-1);if(d.to==="first"){solved.clear();show(0)}if(d.to==="free")goFree();
+});
+addEventListener("keydown",e=>{if(free)return;if(e.key==="ArrowRight"||e.key==="PageDown")show(at+1);if(e.key==="ArrowLeft"||e.key==="PageUp")show(at-1)});
+show(0);
+}
+</script>
+</body>
+</html>
