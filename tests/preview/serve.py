@@ -5,16 +5,28 @@
   /tablet/ - планшет с тем же домом и теми же ограничениями безопасности, что в http.py
   /maket/home_plan.html - первый подробный макет дома, образец обстановки
 """
+import json
 import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from html import escape
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
 CODE = HERE.parents[1] / "custom_components" / "bms_tablet"
 SOURCE = (CODE / "http.py").read_text(encoding="utf-8")
 # берём ограничения из самой интеграции, чтобы стенд не был добрее неё
 CSP = "; ".join(re.findall(r'^            "([a-z-]+-src [^"]+|base-uri [^"]+)",$', SOURCE, re.M)) + "; connect-src 'self'"
+
+
+# фото комнат и страница для ИИ: списки и ключи настоящие, снимки лежат в памяти стенда
+sys.path.insert(0, str(CODE))
+from photos_data import AiDesk, change_photos  # noqa: E402
+
+PAGE = re.search(r'_PAGE = """(.*?)"""', (CODE / "photos.py").read_text(encoding="utf-8"), re.S)[1]
+DESK, PHOTOS, FILES = AiDesk(), {}, {}
 
 
 SNOW = "".join(
@@ -49,7 +61,54 @@ class Handler(SimpleHTTPRequestHandler):
                 return str(target if target.is_relative_to(folder) else HERE / "нет")
         return str(HERE / "нет")
 
+    def reply(self, body, kind="application/json", status=200):
+        body = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        url, data = urlsplit(self.path), self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        try:
+            if room := re.fullmatch(r"/api/bms_tablet/photo/([\w-]+)", url.path):
+                shot, side = uuid4().hex, parse_qs(url.query).get("side", [""])[0]
+                mark = data.split(b"\r\n", 1)[0]  # одно поле file: заголовки, пустая строка, снимок
+                PHOTOS.update(change_photos(PHOTOS, {"action": "add", "room": room[1], "shot": {"id": shot, "file": shot, "side": side}}))
+                FILES[shot] = data.split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n" + mark, 1)[0]
+                return self.reply({"photos": PHOTOS, "id": shot})
+            if url.path == "/fake/photos":
+                if change := json.loads(data).get("change"):
+                    new = change_photos(PHOTOS, change)
+                    PHOTOS.clear()
+                    PHOTOS.update(new)
+                return self.reply({"photos": PHOTOS})
+            if url.path == "/fake/ai":
+                msg = json.loads(data)
+                if msg["action"] == "open":
+                    key = DESK.open(msg["task"])
+                    return self.reply({"key": key, "path": f"/bms-home/ai/{key}", "minutes": 180})
+                if msg["action"] == "close":
+                    DESK.close(msg["key"])
+                    return self.reply({})
+                task = DESK.get(msg["key"])
+                return self.reply({"open": bool(task), "answer": task and task["answer"], "count": task["count"] if task else 0})
+            if key := re.fullmatch(r"/bms-home/ai/([\w-]+)", url.path):
+                DESK.answer(key[1], json.loads(data)["answer"])
+                return self.reply({"ok": True})
+        except (ValueError, KeyError) as err:
+            return self.reply({"message": str(err)}, status=400)
+        self.reply({"message": "нет"}, status=404)
+
     def do_GET(self):
+        if shot := re.fullmatch(r"(?:/api/bms_tablet/photo|/bms-home/ai/[\w-]+/photo)/(\w+)", self.path):
+            return self.reply(FILES[shot[1]], "image/jpeg") if shot[1] in FILES else self.reply({}, status=404)
+        if key := re.fullmatch(r"/bms-home/ai/([\w-]+)", self.path):
+            if not (task := DESK.get(key[1])):
+                return self.reply("Ссылка закрыта", "text/plain; charset=utf-8", 404)
+            shots = "".join(f'<figure><img src="/bms-home/ai/{key[1]}/photo/{p["id"]}" alt=""><figcaption>{escape(p["title"])}</figcaption></figure>' for p in task["photos"])
+            return self.reply(PAGE.format(title=escape(task["title"]), key=key[1], kind=task["kind"], text=escape(task["text"]), look="рассмотрите фото", photos=shots, said="", script="/panel/ai-page.js?v=test"), "text/html; charset=utf-8")
         camera = re.match(r"/api/camera_proxy(?:_stream)?/([\w.]+)", self.path)
         if not camera:
             return super().do_GET()

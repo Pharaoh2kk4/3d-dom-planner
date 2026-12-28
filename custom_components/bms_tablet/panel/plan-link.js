@@ -6,10 +6,11 @@ const VERSION = new URL(import.meta.url).search;
 const { LINKED } = await import(`./catalog.js${VERSION}`);
 const G = await import(`./plan-geo.js${VERSION}`);
 
-/** Всё, что на плане связано с Home Assistant: [{id, kind, key, floor, at}]. key - номер предмета или само устройство. */
+/** Всё, что на плане связано с Home Assistant: [{id, kind, key, floor, at}]. kind: device, item или fix - инженерия. key - номер предмета или само устройство. */
 export function links(plan) {
   return plan.floors.flatMap((f, floor) => [
     ...Object.entries(f.devices).map(([id, at]) => ({ id, kind: "device", key: id, floor, at })),
+    ...(f.fixtures || []).flatMap((it, i) => (it.entity ? [{ id: it.entity, kind: "fix", key: i, floor, at: it }] : [])),
     ...f.items.flatMap((it, i) => [it.motor, it.entity].filter(Boolean).map((id) => ({ id, kind: "item", key: i, floor, at: it }))),
   ]);
 }
@@ -48,7 +49,8 @@ export const IR_ROLES = ["tv", "ac", "media", "fan", "other"], SWITCHING = ["sen
 export function contacts(floor, roleOf) {
   const out = new Map(), order = ["door", "window"].flatMap((type) => floor.items.map((it, i) => ({ it, i })).filter(({ it }) => it.type === type));
   const list = order.map(({ it }) => (it.motor || it.kind === "open" ? null : { x: it.x, y: it.y, w: it.w || G.OPENING[it.type] }));
-  for (const [id, p] of Object.entries(floor.devices)) {
+  const fixed = (floor.fixtures || []).filter((f) => f.entity).map((f) => [f.entity, f]);
+  for (const [id, p] of [...Object.entries(floor.devices), ...fixed]) {
     if (roleOf(id) !== "sensor_contact") continue;
     const n = openingFor(list, p); if (n >= 0) { out.set(id, order[n].i); list[n] = null; }
   }

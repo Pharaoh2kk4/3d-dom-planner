@@ -9,6 +9,7 @@ const { FURNITURE, callOf, sizeLimits } = await import(`./catalog.js${VERSION}`)
 const { blocking, standing } = await import(`./plan-photo.js${VERSION}`);
 const { symbol } = await import(`./plan-symbols.js${VERSION}`);
 const G = await import(`./plan-geo.js${VERSION}`);
+const { FIXTURES, bodies, describeFix, expected, fixName } = await import(`./fixtures.js${VERSION}`);
 const { iconFor } = await import(`./icons3d.js${VERSION}`);
 
 export const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -26,6 +27,7 @@ export function sizeOf(it) {
   return { ...s, w: it.w || s.w0, d: it.d || s.d0 };
 }
 
+const clamp3 = (v, a, b) => Math.min(b, Math.max(a, v));
 const pen = document.createElement("canvas").getContext("2d");
 const textW = (text, size) => { pen.font = `500 ${size}px Roboto, "Segoe UI", sans-serif`; return pen.measureText(text).width; };
 const ACCENT = "#f3a83c", ERROR = "var(--error-color,#e06666)", CARD = "var(--card-background-color)", INK = "var(--primary-text-color)";
@@ -143,6 +145,49 @@ export function draw(s) {
     };
     return `${head}<path d="${bar(a, b)}" stroke="${color}" stroke-width="2"/>${w.leaves === 2 ? leaf(true) + leaf(false) : leaf(w.start)}<circle cx="${n1(c.x)}" cy="${n1(c.y)}" r="3" fill="${color}"/>${motor}<title>Дверь ${metres(h.w)} м${note}</title></g>`;
   }
+
+  // ---------- инженерия ----------
+  /** Значок вещи: такие же условные знаки, как на листах проекта. Центр в нуле, стена сверху. */
+  function sign(f, w, d) {
+    const z = clamp3(M * 0.16, 5, 11), c = "currentColor", ln = (p, more = "") => `<path d="${p}" fill="none" stroke="${c}" stroke-width="1.5" ${more}/>`, disk = (r, fill = c) => `<circle r="${r}" fill="${fill}" stroke="${c}" stroke-width="1.3"/>`, tag = (t) => `<rect x="${-z}" y="${-z * 0.75}" width="${2 * z}" height="${1.5 * z}" rx="2" fill="${CARD}" stroke="${c}" stroke-width="1.3"/><path d="${t}" transform="scale(${z / 10})" fill="none" stroke="${c}" stroke-width="1.6"/>`;
+    switch (f.type) {
+      case "spots": return disk(z * 0.62, CARD) + disk(z * 0.22);
+      case "lamp": case "floorlamp": return disk(z * 0.85, CARD) + ln(`M${-z * 0.6} ${-z * 0.6}L${z * 0.6} ${z * 0.6}M${z * 0.6} ${-z * 0.6}L${-z * 0.6} ${z * 0.6}`);
+      case "sconce": return `<path d="M${-z * 0.8} ${-z * 0.4}h${z * 1.6}a${z * 0.8} ${z * 0.8} 0 0 1 ${-z * 1.6} 0Z" fill="${CARD}" stroke="${c}" stroke-width="1.5"/>`;
+      case "track": { const n = Math.max(2, Math.round(w / M / 0.85)); return ln(`M${-w / 2} 0H${w / 2}`, 'stroke-width="3"') + Array.from({ length: n }, (_, i) => `<circle cx="${((i + 0.5) / n - 0.5) * w}" r="${z * 0.36}" fill="${CARD}" stroke="${c}" stroke-width="1.3"/>`).join(""); }
+      case "strip": return ln(`M${-w / 2} 0H${w / 2}`, 'stroke-width="2.6" stroke-dasharray="7 4"');
+      case "linear": return `<rect x="${-w / 2}" y="${-z * 0.3}" width="${w}" height="${z * 0.6}" rx="2" fill="${CARD}" stroke="${c}" stroke-width="1.5"/>`;
+      case "lightbox": return `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="2" fill="${c}" fill-opacity=".14" stroke="${c}" stroke-width="1.4" stroke-dasharray="6 3"/>`;
+      case "cassette": return `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="2" fill="${CARD}" fill-opacity=".7" stroke="${c}" stroke-width="1.5"/>${ln(`M${-w * 0.4} ${-d * 0.25}H${w * 0.4}M${-w * 0.4} ${d * 0.25}H${w * 0.4}`)}`;
+      case "trench": return `<rect x="${-w / 2}" y="${-Math.max(d, 6) / 2}" width="${w}" height="${Math.max(d, 6)}" fill="${CARD}" stroke="${c}" stroke-width="1.4"/>${ln(Array.from({ length: Math.max(2, Math.round(w / 7)) }, (_, i, a) => `M${(-w / 2 + (i + 1) * w / (Math.round(w / 7) + 1)).toFixed(1)} ${-Math.max(d, 6) / 2}v${Math.max(d, 6)}`).join(""), 'stroke-opacity=".7"')}`;
+      case "curtain": case "tulle": case "roller": { const n = Math.max(4, Math.round(w / 9)), a = f.type === "roller" ? 0 : f.type === "tulle" ? 2 : 4; return a ? ln(`M${-w / 2} 0${Array.from({ length: n }, (_, i) => `q${w / n / 2} ${i % 2 ? a * 2 : -a * 2} ${w / n} 0`).join("")}`) : ln(`M${-w / 2} 0H${w / 2}`, 'stroke-width="4"'); }
+      case "socket": { const n = Math.min(6, (f.ports || "p").length), s = z * 1.05; return Array.from({ length: n }, (_, i) => { const x = (i - (n - 1) / 2) * s, p = (f.ports || "p")[i], net = p === "l" || p === "t"; return `<g transform="translate(${x} 0)">${net ? `<path d="M${-s * 0.42} ${-z * 0.4}h${s * 0.84}l${-s * 0.42} ${z * 0.8}Z" fill="${CARD}" stroke="${c}" stroke-width="1.4"/>` : `<path d="M${-s * 0.45} ${z * 0.45}a${s * 0.45} ${s * 0.45} 0 0 1 ${s * 0.9} 0" fill="${f.ip ? c : CARD}" fill-opacity="${f.ip ? 0.35 : 1}" stroke="${c}" stroke-width="1.5"/>${ln(`M0 ${-z * 0.02}V${-z * 0.45}M${-s * 0.45} ${-z * 0.02}h${s * 0.9}`)}`}</g>`; }).join(""); }
+      case "switch": { const n = Math.min(4, f.keys?.length || 1); return `<circle r="${z * 0.42}" fill="${f.kind === "master" ? c : CARD}" stroke="${c}" stroke-width="1.5"/>${ln(Array.from({ length: n }, (_, i) => `M${z * 0.3} ${-z * 0.3 + i * z * 0.3}l${z * 0.75} ${-z * 0.0}l0 ${z * 0.25}`).join(""))}${f.kind === "pass" ? ln(`M${-z * 0.3} ${z * 0.3}l${-z * 0.6} ${z * 0.5}`) : ""}`; }
+      case "thermostat": return tag("M-4 4V-4M-4 0H-1L3 -4M-1 0L3 4");
+      case "intercom": return tag("M-5 -3h10v6h-10Z"); case "router": return tag("M-6 1q6 -8 12 0M-3 3q3 -4 6 0"); case "hood": return tag("M-6 4L-3 -3H3L6 4Z");
+      case "fan": return disk(z * 0.9, CARD) + ln(`M0 0q${z * 0.7} ${-z * 0.7} 0 ${-z * 0.75}M0 0q${z * 0.75} ${z * 0.3} ${z * 0.6} ${z * 0.5}M0 0q${-z * 0.75} ${z * 0.5} ${-z * 0.65} ${z * 0.4}`);
+      case "towelrail": return ln(`M${-w / 2} ${-z * 0.3}H${w / 2}M${-w / 2} ${z * 0.3}H${w / 2}M${-w / 2} ${-z * 0.6}V${z * 0.6}M${w / 2} ${-z * 0.6}V${z * 0.6}`);
+      case "valve": return `<path d="M${-z * 0.8} ${-z * 0.5}L${z * 0.8} ${z * 0.5}V${-z * 0.5}L${-z * 0.8} ${z * 0.5}Z" fill="${CARD}" stroke="${c}" stroke-width="1.5"/>`;
+      case "leak": return `<path d="M0 ${-z * 0.9}q${z * 0.9} ${z} 0 ${z * 1.6}q${-z * 0.9} ${-z * 0.6} 0 ${-z * 1.6}Z" fill="${CARD}" stroke="${c}" stroke-width="1.5"/>`;
+      default: return `<rect x="${-z * 0.7}" y="${-z * 0.7}" width="${z * 1.4}" height="${z * 1.4}" rx="3" fill="${CARD}" stroke="${c}" stroke-width="1.5"/>${disk(z * 0.22)}`;
+    }
+  }
+  const HUE = { light: "#d9a441", cover: "#9a86d8", heat: "#e0795a", cool: "#4fa8d8", power: "#8a93a0", guard: "#4bb39a" }, hueOf = (f) => (f.type === "cassette" || f.type === "fan" || f.type === "hood" ? HUE.cool : ["trench", "thermostat", "towelrail"].includes(f.type) ? HUE.heat : FIXTURES[f.type].roles[0] === "light" ? HUE.light : FIXTURES[f.type].at === "window" ? HUE.cover : ["socket", "switch", "router", "intercom"].includes(f.type) ? HUE.power : HUE.guard);
+  if (s.wires !== false) (f.fixtures || []).forEach((fx, i) => {
+    const on = chosen("fix", i), tied = fx.entity ? s.entity(fx.entity) : null, wait = !fx.entity && expected(fx, f.fixtures), list = bodies(fx), many = list.length > 1;
+    const title = `${fixName(fx)}: ${describeFix(fx)}${tied ? (tied.lost ? ", прибора нет в Home Assistant" : `, прибор «${tied.name}»`) : wait ? ", с прибором не связано" : ""}`;
+    list.forEach((b, j) => {
+      const x = b.x * M, y = b.y * M, w = b.w * M, d = b.d * M, wide = Math.max(22, w), high = Math.max(22, FIXTURES[fx.type].at === "ceiling" ? d : 0), here = on && (sel.body || 0) === j;
+      out.push(`<g data-kind="fix" data-id="${i}" data-body="${j}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${b.rot})" style="color:${on ? ACCENT : hueOf(fx)}"><rect x="${-wide / 2}" y="${-high / 2}" width="${wide}" height="${high}" fill="${here && many ? ACCENT : "transparent"}" fill-opacity=".18" rx="4"/>${sign(fx, w, d)}${j ? "" : tied ? `<circle cx="${Math.max(9, w / 2)}" cy="-8" r="3.6" fill="${tied.lost ? "#e06666" : "#37c58e"}" stroke="${CARD}" stroke-width="1.3"/>` : wait ? `<circle cx="${Math.max(9, w / 2)}" cy="-8" r="3.4" fill="${CARD}" stroke="${ACCENT}" stroke-width="1.8"/>` : ""}<title>${esc(title)}</title></g>`);
+      taken.push({ x, y, w: Math.max(16, Math.abs(Math.cos(b.rot * Math.PI / 180)) * w), h: Math.max(16, Math.abs(Math.sin(b.rot * Math.PI / 180)) * w), hard: false });
+    });
+    if (!on) return;
+    if (many) out.push(`<path d="${list.map((b, j) => `${j ? "L" : "M"}${n1(b.x)} ${n1(b.y)}`).join("")}" fill="none" stroke="${ACCENT}" stroke-opacity=".5" stroke-dasharray="3 4" pointer-events="none"/>`);
+    label([[fixName(fx), 12, "size"]], [[list[0].x * M, list[0].y * M - 22], [list[0].x * M, list[0].y * M + 22]], { must: true, first: true });
+    // кто чем управляет: клавиши и лампы, пульт и его прибор
+    const mine = new Set(fx.type === "switch" ? (fx.keys || []).flat() : fx.group ? [fx.group] : []);
+    for (const o of f.fixtures) if (o !== fx && (mine.has(o.group) || (o.keys || []).flat().some((g) => mine.has(g) && fx.type !== "switch"))) out.push(line(list[0], o, `stroke="${ACCENT}" stroke-width="1.6" stroke-dasharray="5 5" pointer-events="none"`));
+  });
 
   // ---------- приборы ----------
   // чем управляет выбранный ИК-пульт или датчик: пунктиром до прибора

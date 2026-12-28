@@ -54,6 +54,9 @@ export const FURNITURE = {
   custom: ["Свой предмет", 1, 0.6, [0.1, 9, 0.1, 9, 0.8, 0.02, 2.7]],
 };
 
+/** Отделка комнаты: из чего пол и стены. Рисунки в house-style.js. */
+export const FLOORS = { parquet: "Паркет ёлочкой", plank: "Доска, ламинат", tile: "Плитка", stone: "Камень, керамогранит", terrazzo: "Терраццо", carpet: "Ковролин", concrete: "Бетон, наливной" };
+export const WALLS = { paint: "Краска", wallpaper: "Обои", wood: "Дерево", slat: "Рейки", tile: "Плитка", stone: "Камень", brick: "Кирпич", concrete: "Бетон" };
 export const MATERIALS = { matte: "Матовый", gloss: "Глянец", wood: "Дерево", cloth: "Ткань", leather: "Кожа", metal: "Металл", glass: "Стекло" };
 const ROUND = { rect: "Прямоугольный", round: "Круглый" };
 /** Что меняется по фото: [название, материал, цвет] основного и второго тона, формы предмета. */

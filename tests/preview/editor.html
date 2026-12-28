@@ -104,7 +104,7 @@ let hass={states:Object.fromEntries(Object.entries(states).map(([k,v])=>[k,{stat
   const state=hvac_mode??ready[s]??(d==="cover"?(st.state==="open"?"closed":"open"):st.state==="off"?"on":"off");hass=window.hass={...hass,states:{...hass.states,[entity_id]:{...st,state}}};ed.hass=hass},
  // поиск связей Home Assistant: датчик движения стоит в автоматизации света прихожей
  callWS:async m=>{const id=n=>areas.flatMap(a=>a.entities).find(e=>e.name===n)?.entity_id;return m.type!=="search/related"?{}:m.item_type==="automation"?{entity:[id("Датчик движения"),id("Споты"),id("Подсветка лестницы")]}:m.item_id===id("Датчик движения")?{automation:["automation.svet_v_prihozhey"]}:{}},
- fetchWithAuth:async()=>({ok:false}),
+ fetchWithAuth:(path,init)=>path.startsWith("/api/bms_tablet/photo/")?fetch(path,init):Promise.resolve({ok:false}),
  connection:{sendMessagePromise:async m=>{
   const home=JSON.parse(localStorage.getItem("fake-home")||'{"id":"home","name":"Тест","rooms":{}}');
   if(m.type==="bms_tablet/config")return{home,backgrounds:{},version:"test",entity_id:"sensor.test"};
@@ -112,6 +112,7 @@ let hass={states:Object.fromEntries(Object.entries(states).map(([k,v])=>[k,{stat
   if(m.type==="bms_tablet/home/update"){for(const[k,v]of Object.entries(m.patch)){if(k==="scenes")home.scenes={...home.scenes,...v};
      else if(k==="rooms")for(const[id,room]of Object.entries(v)){const mine=(home.rooms??={})[id]??={};for(const[key,x]of Object.entries(room)){if(x&&typeof x==="object"&&!Array.isArray(x)){mine[key]={...mine[key],...x};for(const n in mine[key])if(mine[key][n]===null)delete mine[key][n]}else mine[key]=x}}
      else home[k]=v}localStorage.setItem("fake-home",JSON.stringify(home));return{}}
+  if(m.type==="bms_tablet/photos"||m.type==="bms_tablet/ai"){const r=await fetch("/fake/"+m.type.slice(11),{method:"POST",body:JSON.stringify(m)}),d=await r.json();if(!r.ok)throw new Error(d.message);return d}
   return{};
  }}};
 window.hass=hass;const ed=document.querySelector("bms-tablet-editor");ed.hass=hass;

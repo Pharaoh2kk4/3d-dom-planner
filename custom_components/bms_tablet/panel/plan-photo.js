@@ -6,8 +6,9 @@
 const VERSION = new URL(import.meta.url).search;
 const { modelFor, modelOf, modelsFor } = await import(`./furniture.js${VERSION}`);
 const { besideOpening } = await import(`./plan-link.js${VERSION}`);
-const { FURNITURE, LOOKS, callOf, isCorner, readLook, sizeLimits, solids } = await import(`./catalog.js${VERSION}`);
+const { FLOORS, FURNITURE, LOOKS, WALLS, callOf, isCorner, readLook, sizeLimits, solids } = await import(`./catalog.js${VERSION}`);
 const G = await import(`./plan-geo.js${VERSION}`);
+const { FIXTURES, bodies, describeFix, endsOf, fixName, readFixtures } = await import(`./fixtures.js${VERSION}`);
 
 const cm = (v) => Math.round(v * 100) / 100, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const m1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
@@ -20,9 +21,10 @@ const DEVICES = {
 };
 export const nameOf = (type) => DEVICES[type]?.[0] || (FURNITURE[type]?.[0] || type).toLowerCase();
 // сначала то, что занимает больше места и привязано к стене
-export const ORDER = ["kitchen", "bath", "shower", "wardrobe", "bed", "sofa", "fridge", "stove", "washer", "dryer", "dishwasher", "boiler", "tvstand", "desk", "dresser", "shelf", "toilet", "sink", "nightstand", "hanger", "dining", "custom", "coffee", "armchair", "chair", "plant", "rug", "tv", "ac", "radiator"];
+export const ORDER = ["kitchen", "bath", "shower", "wardrobe", "bed", "sofa", "fridge", "stove", "washer", "dryer", "dishwasher", "boiler", "tvstand", "desk", "dresser", "shelf", "toilet", "sink", "nightstand", "hanger", "dining", "custom", "coffee", "armchair", "chair", "plant", "rug", "tv", "ac", "radiator", "furnace", "basket", "microwave", "panel", "mirror", "picture", "towel"];
 export const usual = (type) => (DEVICES[type] ? { w0: DEVICES[type][1], d0: DEVICES[type][2] } : sizeLimits(type));
 const LOOSE = new Set(["coffee", "dining", "plant", "rug", "armchair", "chair", "custom"]); // сами к стене не тянутся
+const HANGS = new Set(["microwave", "panel", "mirror", "picture", "towel"]); // висит или стоит на другом: места на полу не занимает
 const TALL = new Set(["wardrobe", "shelf", "fridge", "boiler"]);
 
 /** Приборы, которые ИИ ставит только по номеру из задания: [что это, где место]. Остальные есть в DEVICES. */
@@ -69,12 +71,43 @@ export async function guide() {
   return got.text();
 }
 
-/** Задание «расставить мебель». list: [{room, name, number, gear?}]. */
-export const furnitureTask = (floor, list) => `# ЗАДАНИЕ: МЕБЕЛЬ
+/** Что уже заложено в комнате: инженерия с номерами по этажу. Номер ИИ возвращает в поле fixture. */
+const fixText = (floor, ri, name) => {
+  const list = (floor.fixtures || []).map((f, i) => [f, i + 1]).filter(([f]) => G.roomAt(floor.rooms, f.x, f.y) === ri), at = (p) => `(${m1(p.x)}, ${m1(p.y)})`;
+  return list.length ? `\n  инженерия из проекта:\n${list.map(([f, n]) => `    инженерия ${n}: ${f.type}, ${fixName(f)}, ${FIXTURES[f.type].line ? bodies(f).map((b) => endsOf(b).map(at).join("-")).join(", ") : bodies(f).map(at).join(", ")}${((d) => (d ? `; ${d}` : ""))(describeFix(f))}${f.entity ? `; уже связана с прибором «${name(f.entity)}»` : ""}`).join("\n")}` : "";
+};
+const FACES = { ceiling: "потолок", floor: "пол", detail: "деталь" };
+/** Сторона комнаты на снимке словами. */
+export const sideName = (side) => (!side ? "сторона не указана" : FACES[side] || `стена ${side.slice(4)}`);
 
-К сообщению приложены фото ${list.length > 1 ? "этих комнат" : "этой комнаты"}. Расставь мебель и технику с фото.
+export const shotText = (shots) => (shots.length ? `
+Фото по порядку:
+${shots.map((s) => `  фото ${s.number}: ${s.room}, ${sideName(s.side)}`).join("\n")}
+` : "");
 
-${list.map((l) => describe(l.room, floor.items, l.name, l.number) + gearText(l.gear)).join("\n")}`;
+/**
+ * Задание «комнаты по фото»: подробная сборка. list: [{room, ri, name, number, gear?}], shots: [{number, room, side}],
+ * report - сверка чертежа с Home Assistant.
+ */
+export const detailTask = (floor, list, { shots = [], report = "", nameOf: called = (id) => id, check = false } = {}) => (check ? `# ЗАДАНИЕ: ХВАТАЕТ ЛИ ФОТО
+
+К заданию приложены фото ${list.length > 1 ? "комнат" : "комнаты"}. Собирать пока ничего не нужно. Проверь, хватит ли их, чтобы собрать точную 3D модель: каждая стена целиком, потолок со светом, пол с конвекторами и низом стен, все розетки и выключатели из проекта, вся мебель. В \`missing\` каждой комнаты напиши, что доснять и откуда. Если хватает всего, верни пустой список. Другие поля не нужны. Правила в разделе 9.
+${shotText(shots)}
+${list.map((l) => describe(l.room, floor.items, l.name, l.number) + fixText(floor, l.ri, called)).join("\n")}` : `# ЗАДАНИЕ: КОМНАТЫ ПО ФОТО
+
+К заданию приложены фото ${list.length > 1 ? "комнат" : "комнаты"}, где всё уже построено и расставлено. Собери ${list.length > 1 ? "эти комнаты" : "эту комнату"} заново так, как на фото: стены и проёмы, отделку, всю мебель, технику, свет и инженерию. Чертёж ниже собран по проекту, на объекте многое могло поменяться. Верь фото.
+
+Работай по одной комнате: сначала рассмотри все её фото, пойми, где какая стена, и только потом пиши. Прежняя мебель комнаты заменится твоей, поэтому назови всю. Инженерия из проекта останется, меняй только то, что на фото иначе.
+
+Чего ты не увидел ни на одном фото, перечисли в \`missing\` этой комнаты: монтажник вернётся и снимет. Правила в разделе 9.
+${shotText(shots)}
+${list.map((l) => {
+  const things = floor.items.filter((it) => FURNITURE[it.type] && G.roomAt(floor.rooms, it.x, it.y) === l.ri).map((it) => `${callOf(it)} ${it.type} (${m1(it.x)}, ${m1(it.y)})`);
+  return describe(l.room, floor.items, l.name, l.number) + (things.length ? `\n  мебель сейчас: ${things.join("; ")}` : "") + fixText(floor, l.ri, called) + gearText(l.gear);
+}).join("\n")}${report ? `
+
+Сверка чертежа с Home Assistant, её сделала программа:
+${report}` : ""}`);
 
 /** За чьей стеной спинка предмета: «, спиной к стене 2». */
 const backed = (room, it) => {
@@ -83,19 +116,19 @@ const backed = (room, it) => {
 };
 
 /** Задание «расставить приборы»: мебель уже стоит и не меняется. */
-export const gearTask = (floor, list) => `# ЗАДАНИЕ: ПРИБОРЫ
+export const gearTask = (floor, list, called = (id) => id) => `# ЗАДАНИЕ: ПРИБОРЫ
 
-Мебель уже стоит, её не меняй. Поставь приборы Home Assistant из списка. Если к сообщению приложены фото, смотри по ним, если нет, решай по названию прибора и мебели вокруг.
+Мебель уже стоит, её не меняй. Поставь приборы Home Assistant из списка. Если прибор это и есть вещь из строк «инженерия», верни её в \`fixtures\` с полями \`type\`, \`fixture\` и \`device\`, без координат. Остальные приборы верни в \`objects\`. Если к сообщению приложены фото, смотри по ним, если нет, решай по названию прибора и мебели вокруг.
 
 ${list.map((l) => {
   const things = floor.items.filter((it) => (FURNITURE[it.type] || it.type === "stairs") && G.roomAt(floor.rooms, it.x, it.y) === floor.rooms.indexOf(l.room)).map((it) => `${it.type === "stairs" ? "Лестница" : callOf(it)}${FURNITURE[it.type] ? ` ${it.type}` : ""} (${m1(it.x)}, ${m1(it.y)})${FURNITURE[it.type] && it.type !== "rug" ? backed(l.room, it) : ""}${it.entity ? ", прибор уже есть" : ""}`);
-  return describe(l.room, floor.items, l.name, l.number) + (things.length ? `\n  мебель: ${things.join("; ")}` : "") + gearText(l.gear);
+  return describe(l.room, floor.items, l.name, l.number) + (things.length ? `\n  мебель: ${things.join("; ")}` : "") + fixText(floor, floor.rooms.indexOf(l.room), called) + gearText(l.gear);
 }).join("\n")}`;
 
 /** Задание «собрать этаж с нуля»: по плану или скану и, если есть, по фото комнат. zones: [{name, gear}]. */
 export const planTask = (names, zones = []) => `# ЗАДАНИЕ: ЭТАЖ С НУЛЯ
 
-К сообщению приложен план этажа, альбом чертежей проекта или рисунок и, может быть, фото комнат. Собери этаж целиком: комнаты, балкон, двери, проходы, окна и мебель.
+К сообщению приложен план этажа, альбом чертежей проекта или рисунок и, может быть, фото комнат. Собери этаж целиком: комнаты, балкон, двери, проходы, окна, мебель и инженерию. Просмотри весь альбом: свет, розетки, выключатели, шторы, кондиционеры, отопление и датчики обычно на отдельных листах. Всё, что там отмечено, верни в \`fixtures\` своей комнаты.
 
 Пойми, как в этой квартире живут, а не только обведи линии. Прежде чем писать проём, реши, что это на самом деле: распашная дверь, проход без двери, раздвижная перегородка, обычное окно или стекло в пол с выходом на балкон. Правила в разделе 5. Всё, что в проекте не так, как ты смог передать, перечисли в \`differs\`.${names.length ? `
 Зоны дома: ${names.map((n) => String(n).slice(0, 60)).join(", ")}.` : ""}${zones.some((z) => z.gear.length) ? `
@@ -103,7 +136,7 @@ export const planTask = (names, zones = []) => `# ЗАДАНИЕ: ЭТАЖ С Н
 Приборы по зонам. Ставь прибор только в комнату его зоны:
 ${zones.filter((z) => z.gear.length).map((z) => `Зона «${String(z.name).slice(0, 60)}»${gearText(z.gear)}`).join("\n")}` : ""}`;
 
-/** Задание «вид предметов»: места уже обведены, с фото нужны форма, цвет, высота. list: [{it, number, room}], rooms как в furnitureTask. */
+/** Задание «вид предметов»: места уже обведены, с фото нужны форма, цвет, высота. list: [{it, number, room}], rooms как в detailTask. */
 export const looksTask = (floor, list, rooms) => `# ЗАДАНИЕ: ВИД ПРЕДМЕТОВ
 
 К сообщению приложены фото. Предметы уже стоят на плане. Для каждого опиши вид по фото, места и размеры на плане не меняй.
@@ -123,6 +156,18 @@ function jsonOf(text) {
   if (from >= 0 && to > from) for (const t of [raw.slice(from, to + 1), raw.slice(from, to + 1).replace(/,\s*([}\]])/g, "$1")]) { try { data = JSON.parse(t); break; } catch { /* пробуем без лишних запятых */ } }
   return data;
 }
+/** Отделка из ответа: {floor, walls, ceiling, accents}. Незнакомый материал отбрасываем, цвет оставляем. */
+function readFinish(v) {
+  if (!v || typeof v !== "object") return null;
+  const skin = (o, kinds) => { const m = String(o?.material ?? "").trim().toLowerCase(), c = String(o?.color ?? "").trim().toLowerCase(), out = { ...(kinds && Object.hasOwn(kinds, m) ? { m } : {}), ...(/^#[0-9a-f]{6}$/.test(c) ? { c } : {}) }; return Object.keys(out).length ? out : null; };
+  const out = {}, floor = skin(v.floor, FLOORS), walls = skin(v.walls, WALLS), ceiling = skin(v.ceiling, null), accents = {};
+  for (const a of Array.isArray(v.accents) ? v.accents.slice(0, 20) : []) { const n = Math.round(num(a?.wall)), s = skin(a, WALLS); if (n > 0 && n < 61 && s) accents[n] = s; }
+  if (floor) out.floor = floor; if (walls) out.walls = walls; if (ceiling) out.ceiling = ceiling; if (Object.keys(accents).length) out.accents = accents;
+  return Object.keys(out).length ? out : null;
+}
+/** Чего ИИ не увидел на фото: строки для монтажника. */
+const missingOf = (r) => (Array.isArray(r.missing) ? r.missing : []).filter((t) => typeof t === "string" && t.trim()).slice(0, 30).map((t) => t.trim().slice(0, 200));
+
 /** Чем план отличается от проекта: короткие строки для монтажника. */
 const differsOf = (data) => (Array.isArray(data.differs) ? data.differs : []).filter((t) => typeof t === "string" && t.trim()).slice(0, 15).map((t) => t.trim().slice(0, 200));
 /** Вид проёма из ответа; чужие слова и обычные «swing», «window» значат обычную дверь или окно. */
@@ -158,10 +203,26 @@ export function readAnswer(text) {
         const s = sizeLimits(o.type), look = readLook(o.type, raw, { w: o.width || s.w0, d: o.depth || s.d0 }), name = typeof raw.name === "string" ? raw.name.trim().slice(0, 60) : "";
         return { ...o, ...(name ? { name } : {}), ...(look ? { look } : {}) };
       });
-      return { name: typeof r.name === "string" ? r.name.trim().slice(0, 100) : "", number: num(r.room), ...roomKind(r), points: points.length > 2 && points.every((p) => ok(p.x) && ok(p.y)) ? points : null, objects };
+      return { name: typeof r.name === "string" ? r.name.trim().slice(0, 100) : "", number: num(r.room), ...roomKind(r), fixtures: readFixtures(r.fixtures), gone: (Array.isArray(r.gone) ? r.gone : []).map(num).filter((n) => n > 0), finish: readFinish(r.finish), missing: missingOf(r), points: points.length > 2 && points.every((p) => ok(p.x) && ok(p.y)) ? points : null, objects };
     }),
   };
 }
+
+/** Проверка ответа на странице для ИИ: список ошибок словами, пустой - всё хорошо. */
+export function checkAnswer(text, kind) {
+  const data = jsonOf(text); if (!data) return ["это не JSON: нужен один объект, без пояснений вокруг"];
+  if (!Array.isArray(data.rooms)) return kind === "photos" && Array.isArray(data.items) ? [] : ["нет поля rooms со списком комнат"];
+  const out = [], got = readAnswer(text);
+  if (!got.rooms.length) out.push("список rooms пустой");
+  if (kind === "plan") for (const r of got.rooms) if (!r.points) out.push(`у комнаты «${r.name || "без названия"}» нет углов points`); else if (!G.valid(G.cleaned(G.clockwise(shifted(r.points))))) out.push(`у комнаты «${r.name}» стены пересекаются сами с собой`);
+  data.rooms.forEach((r, i) => {
+    const name = r?.name || `комната ${i + 1}`, count = (list) => (Array.isArray(list) ? list.length : 0), bad = (list, known) => [...new Set((Array.isArray(list) ? list : []).map((o) => o?.type).filter((t) => !known(t)))];
+    const odd = [...bad(r?.objects, (t) => ORDER.includes(t) || Object.hasOwn(GEAR, t)), ...bad(r?.fixtures, (t) => Object.hasOwn(FIXTURES, t))]; if (odd.length) out.push(`${name}: незнакомый type: ${odd.join(", ")}`);
+    const lost = count(r?.fixtures) - got.rooms[i]?.fixtures.length; if (lost > 0 && !odd.length) out.push(`${name}: у ${lost} записей в fixtures нет координат`);
+  });
+  return out.slice(0, 20);
+}
+const shifted = (pts) => { const x = Math.min(...pts.map((p) => p.x)), y = Math.min(...pts.map((p) => p.y)); return pts.map((p) => ({ x: p.x - x, y: p.y - y })); };
 
 /** Какой комнате этажа принадлежит ответ: по имени, а если оно не одно такое, по номеру из задания. */
 export function matchRoom(names, r) {
@@ -195,7 +256,8 @@ export function buildRooms(answer) {
     const room = G.setPoints({ area_id: null, name: r.name, ...(r.kind ? { kind: r.kind } : {}) }, pts), list = G.edges(room);
     // номера стен были по углам из ответа, а порядок углов мог измениться
     const wall = (n) => { const c = mid[Math.round(n) - 1]; if (!c) return 0; const e = G.nearWall(room, c); return list.findIndex((o) => o.a.x === e.a.x && o.a.y === e.a.y) + 1; };
-    out.rooms.push({ room, name: r.name, objects: r.objects.map((o) => ({ ...move(o), wall: wall(o.wall || 0), faces: wall(o.faces || 0) })) });
+    if (r.finish) { const { accents, ...rest } = r.finish, moved = Object.fromEntries(Object.entries(accents || {}).map(([n, v]) => [wall(+n), v]).filter(([n]) => n > 0)); room.finish = { ...rest, ...(Object.keys(moved).length ? { accents: moved } : {}) }; if (!Object.keys(room.finish).length) delete room.finish; }
+    out.rooms.push({ room, name: r.name, missing: r.missing || [], fixtures: (r.fixtures || []).map((o) => ({ ...o, was: undefined, wall: wall(o.wall || 0), parts: o.parts.map(move) })), objects: r.objects.map((o) => ({ ...move(o), wall: wall(o.wall || 0), faces: wall(o.faces || 0) })) });
   }
   out.doors = answer.doors.map(move); out.windows = answer.windows.map(move);
   return out;
@@ -272,7 +334,7 @@ export function arrange(floor, ri, found, devices = [], gear = []) {
   for (const d of devices) { const k = modelOf(d, d.name, d.role); if (DEVICES[k]) pool.set(k, [...(pool.get(k) || []), d]); }
   const note = (key, type) => { if (!out[key].includes(type)) out[key].push(type); };
   const turn = (n) => (Math.round(Math.atan2(-n.x, n.y) * 180 / Math.PI) + 360) % 360;
-  const flat = (type) => type === "rug" || (DEVICES[type] && !DEVICES[type][3]); // ковёр и то, что висит на стене, никому не мешает
+  const flat = (type) => type === "rug" || HANGS.has(type) || (DEVICES[type] && !DEVICES[type][3]); // ковёр и то, что висит на стене, никому не мешает
   const free = (type, box) => (flat(type) ? type === "rug" || !doors.some((b) => hits(b, box)) : ![...doors, ...solid].some((b) => hits(b, box)) && !(TALL.has(type) && windows.some((b) => hits(b, box))));
   const within = (at, w, d) => G.footprint(at, w - 0.02, d - 0.02).every((p) => G.inside(pts, p.x, p.y));
 

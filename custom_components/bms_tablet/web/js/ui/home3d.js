@@ -85,7 +85,8 @@ export function createHome3D(api) {
   const current = () => Math.min(floors().length - 1, floor ?? Math.max(0, floors().findIndex((f) => f.name !== 'Подвал')));
   /** Приборы и моторы, которых нет в настройках планшета, не показываем. */
   const allowed = (f) => ({ ...f, devices: Object.fromEntries(Object.entries(f.devices).filter(([id]) => index.has(id))),
-    items: f.items.map((it) => { if ((!it.motor || index.has(it.motor)) && (!it.entity || index.has(it.entity))) return it; const { motor, entity, ...rest } = it; return rest; }) });
+    items: f.items.map((it) => { if ((!it.motor || index.has(it.motor)) && (!it.entity || index.has(it.entity))) return it; const { motor, entity, ...rest } = it; return rest; }),
+    fixtures: (f.fixtures || []).map((it) => { if (!it.entity || index.has(it.entity)) return it; const { entity, ...rest } = it; return rest; }) });
 
   async function mount() {
     index = deviceIndex(rooms());
@@ -160,7 +161,7 @@ export function createHome3D(api) {
 
   function floorButtons() {
     return floors().length > 1 ? floors().map((f, i) => {
-      const has = (key) => i !== current() && [...Object.keys(f.devices), ...f.items.map((it) => it.entity)].some((id) => index.get(id)?.[key]);
+      const has = (key) => i !== current() && [...Object.keys(f.devices), ...[...f.items, ...(f.fixtures || [])].map((it) => it.entity)].some((id) => index.get(id)?.[key]);
       const alarm = has('alarm'); const lit = has('on');
       return button('floor:' + i, f.name, { on: i === current(), cls: alarm ? 'alarm-dot' : lit ? 'lit-dot' : '', label: f.name + (alarm ? ', тревога' : lit ? ', горит свет' : '') });
     }) : [];

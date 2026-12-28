@@ -20,7 +20,11 @@
      "name",
      "points",
      "objects",
-     "kind"
+     "kind",
+     "fixtures",
+     "gone",
+     "finish",
+     "missing"
     ],
     "properties": {
      "room": {
@@ -28,7 +32,7 @@
        "number",
        "null"
       ],
-      "description": "Номер комнаты из задания МЕБЕЛЬ, для этажа с нуля null"
+      "description": "Номер комнаты из задания, для этажа с нуля null"
      },
      "name": {
       "type": "string"
@@ -38,7 +42,7 @@
        "array",
        "null"
       ],
-      "description": "Углы [x, y] по часовой стрелке, только для этажа с нуля",
+      "description": "Углы [x, y] по часовой стрелке. По фото только если форма комнаты другая",
       "items": {
        "type": "array",
        "items": {
@@ -102,6 +106,13 @@
           "dryer",
           "dishwasher",
           "boiler",
+          "furnace",
+          "microwave",
+          "mirror",
+          "picture",
+          "towel",
+          "basket",
+          "panel",
           "custom",
           "lamp",
           "spots",
@@ -118,8 +129,6 @@
           "speaker",
           "convector",
           "thermostat",
-          "microwave",
-          "furnace",
           "robot",
           "box",
           "sensor"
@@ -311,6 +320,404 @@
        null
       ],
       "description": "balcony - открытый балкон или терраса, null - комната"
+     },
+     "fixtures": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "fixture",
+        "device",
+        "x",
+        "y",
+        "wall",
+        "points",
+        "lines",
+        "width",
+        "depth",
+        "height",
+        "name",
+        "group",
+        "ports",
+        "ip44",
+        "keys",
+        "kind",
+        "smart",
+        "sure"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "spots",
+          "track",
+          "strip",
+          "lamp",
+          "linear",
+          "lightbox",
+          "sconce",
+          "floorlamp",
+          "curtain",
+          "tulle",
+          "roller",
+          "cassette",
+          "trench",
+          "thermostat",
+          "fan",
+          "towelrail",
+          "hood",
+          "socket",
+          "switch",
+          "intercom",
+          "router",
+          "valve",
+          "leak",
+          "smoke",
+          "motion",
+          "contact",
+          "climate"
+         ]
+        },
+        "fixture": {
+         "type": [
+          "number",
+          "null"
+         ],
+         "description": "Номер вещи из строк «инженерия», если она уже стоит"
+        },
+        "device": {
+         "type": [
+          "number",
+          "null"
+         ],
+         "description": "Номер прибора Home Assistant"
+        },
+        "x": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "y": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "wall": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "points": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         },
+         "description": "Точки [x, y]: spots, lamp, sconce"
+        },
+        "lines": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         },
+         "description": "Отрезки [x1, y1, x2, y2]: track, strip, linear, trench"
+        },
+        "width": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "depth": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "height": {
+         "type": [
+          "number",
+          "null"
+         ],
+         "description": "Метры от пола"
+        },
+        "name": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "group": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "ports": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string",
+          "enum": [
+           "220",
+           "220+usb",
+           "lan",
+           "tv"
+          ]
+         }
+        },
+        "ip44": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "keys": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "description": "Группы света каждой клавиши"
+        },
+        "kind": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "enum": [
+          "pass",
+          "dimmer",
+          "master",
+          "touch",
+          null
+         ]
+        },
+        "smart": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "sure": {
+         "type": "boolean"
+        }
+       }
+      },
+      "description": "Инженерия комнаты"
+     },
+     "gone": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "number"
+      },
+      "description": "Номера инженерии, которой на самом деле нет"
+     },
+     "finish": {
+      "anyOf": [
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "floor",
+         "walls",
+         "ceiling",
+         "accents"
+        ],
+        "properties": {
+         "floor": {
+          "anyOf": [
+           {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "material",
+             "color"
+            ],
+            "properties": {
+             "material": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "enum": [
+               "parquet",
+               "plank",
+               "tile",
+               "stone",
+               "terrazzo",
+               "carpet",
+               "concrete",
+               null
+              ]
+             },
+             "color": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "description": "#rrggbb"
+             }
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "walls": {
+          "anyOf": [
+           {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "material",
+             "color"
+            ],
+            "properties": {
+             "material": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "enum": [
+               "paint",
+               "wallpaper",
+               "wood",
+               "slat",
+               "tile",
+               "stone",
+               "brick",
+               "concrete",
+               null
+              ]
+             },
+             "color": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "description": "#rrggbb"
+             }
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "ceiling": {
+          "anyOf": [
+           {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "color"
+            ],
+            "properties": {
+             "color": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "description": "#rrggbb"
+             }
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "accents": {
+          "type": [
+           "array",
+           "null"
+          ],
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "wall",
+            "material",
+            "color"
+           ],
+           "properties": {
+            "wall": {
+             "type": "number"
+            },
+            "material": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "enum": [
+              "paint",
+              "wallpaper",
+              "wood",
+              "slat",
+              "tile",
+              "stone",
+              "brick",
+              "concrete",
+              null
+             ]
+            },
+            "color": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "description": "#rrggbb"
+            }
+           }
+          }
+         }
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "missing": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "string"
+      },
+      "description": "Чего не видно на фото: что доснять и откуда"
      }
     }
    }

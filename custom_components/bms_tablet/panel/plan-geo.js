@@ -219,6 +219,26 @@ export function setPoints(room, pts) {
   return room;
 }
 
+/**
+ * Комната по обмеру с фото: стены едут на новые места вместе с соседями, дверями и окнами.
+ * Возвращает "same" - сдвигать нечего, "moved" или "refused": обмер слишком далёк от чертежа или задел бы соседей.
+ */
+export function reshape(floor, ri, points) {
+  const room = floor.rooms[ri], old = corners(room), pts = cleaned(clockwise(points)); if (!valid(pts) || Math.abs(area({ points: pts }) / area(room) - 1) > 0.25) return "refused";
+  const keep = structuredClone({ rooms: floor.rooms, items: floor.items }), back = () => { floor.rooms = keep.rooms; floor.items = keep.items; return "refused"; };
+  if (pts.length === old.length) {
+    const far = (k) => old.reduce((s, p, i) => s + Math.hypot(p.x - pts[(i + k) % pts.length].x, p.y - pts[(i + k) % pts.length].y), 0), k = pts.map((_, i) => i).sort((a, b) => far(a) - far(b))[0]; let moved = false;
+    for (let i = 0; i < old.length; i++) {
+      const e = edges(floor.rooms[ri])[i], a = pts[(i + k) % pts.length], b = pts[(i + k + 1) % pts.length], d = dot({ x: (a.x + b.x) / 2 - e.a.x, y: (a.y + b.y) / 2 - e.a.y }, e.n);
+      if (Math.abs(d) < 0.04) continue; if (Math.abs(d) > 1.5 || !moveWall(floor, ri, i, cm(d)) || corners(floor.rooms[ri]).length !== old.length) return back(); moved = true;
+    }
+    if (floor.rooms.some((a, i) => floor.rooms.some((b, j) => j > i && overlap(a, b) && !overlap(keep.rooms[i], keep.rooms[j])))) return back();
+    return moved ? "moved" : "same";
+  }
+  if (floor.rooms.some((r, i) => i !== ri && overlap(r, { points: pts }))) return "refused"; // новый угол или ниша: соседей не трогаем
+  setPoints(room, pts); return "moved";
+}
+
 /** Все стены, лежащие на одной линии с данной и касающиеся её по длине: общая стена двигается целиком. */
 export function wallGroup(rooms, ri, ei) {
   const all = rooms.map(edges), first = all[ri][ei], n = all[ri].length;

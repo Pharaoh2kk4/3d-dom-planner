@@ -1,7 +1,7 @@
 /** Запуск: node tests/test_plan_photo.mjs */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { GEAR, ORDER, arrange, clearExits, gearTask, placeGear, buildRooms, blocking, describe, furnitureTask, looksTask, matchArea, matchRoom, planTask, readAnswer, readLooks, usual } from "../custom_components/bms_tablet/panel/plan-photo.js";
+import { GEAR, ORDER, arrange, clearExits, gearTask, placeGear, buildRooms, blocking, describe, checkAnswer, detailTask, looksTask, matchArea, matchRoom, planTask, readAnswer, readLooks, usual } from "../custom_components/bms_tablet/panel/plan-photo.js";
 import * as G from "../custom_components/bms_tablet/panel/plan-geo.js";
 import { sizeLimits } from "../custom_components/bms_tablet/panel/furniture.js";
 
@@ -16,7 +16,7 @@ const legal = (floor, ri, items) => {
 const bedroom = { rooms: [{ x: 1, y: 1, w: 4, h: 4 }], items: [{ type: "door", x: 4.4, y: 5, rot: 0 }, { type: "window", x: 3, y: 1, rot: 0 }], devices: {} };
 const text = describe(bedroom.rooms[0], bedroom.items, "Спальня", 1);
 assert.match(text, /стена 1: .*окно 1\.2 м, центр \(3\.0, 1\.0\)/); assert.match(text, /стена 3: .*дверь 0\.9 м, центр \(4\.4, 5\.0\)/);
-assert.ok(furnitureTask(bedroom, [{ room: bedroom.rooms[0], name: 'Спальня "А"', number: 1 }]).includes(text.split("\n")[1]));
+assert.ok(detailTask(bedroom, [{ room: bedroom.rooms[0], ri: 0, name: 'Спальня "А"', number: 1 }]).includes(text.split("\n")[1]));
 
 let r = arrange(bedroom, 0, [
   { type: "rug", x: 3, y: 3, wall: 0, sure: true }, { type: "bed", x: 2.2, y: 3, wall: 4, width: 1.65, depth: 2, sure: true },
@@ -64,7 +64,7 @@ assert.deepEqual(r.places.w, r.places.d);
 // руководство для ИИ не расходится с тем, что умеет редактор
 const panel = new URL("../custom_components/bms_tablet/panel/", import.meta.url), md = readFileSync(new URL("ai-guide.md", panel), "utf8"), schema = JSON.parse(readFileSync(new URL("ai-answer.schema.json", panel), "utf8"));
 const table = [...md.matchAll(/^\| `(\w+)` \|.*\| ([\d.]+) x ([\d.]+) \|$/gm)].map((m) => [m[1], +m[2], +m[3]]);
-assert.deepEqual(table.map((t) => t[0]).sort(), [...ORDER].sort()); assert.deepEqual(schema.properties.rooms.items.properties.objects.items.properties.type.enum, [...table.map((t) => t[0]), ...Object.keys(GEAR)]);
+assert.deepEqual(table.map((t) => t[0]).sort(), [...ORDER].sort()); assert.deepEqual(schema.properties.rooms.items.properties.objects.items.properties.type.enum, [...new Set([...table.map((t) => t[0]), ...Object.keys(GEAR)])]);
 for (const k of Object.keys(GEAR)) assert.ok(md.includes("`" + k + "`"), `в руководстве нет ${k}`);
 for (const [k, w, d] of table) { const u = usual(k); assert.deepEqual([w, d], [u.w0, u.d0], k); }
 for (const [i, m] of [...md.matchAll(/```json\n([\s\S]*?)```/g)].entries()) { // примеры из руководства читаются и расставляются без замечаний
@@ -73,8 +73,8 @@ for (const [i, m] of [...md.matchAll(/```json\n([\s\S]*?)```/g)].entries()) { //
     assert.deepEqual(got.looks[0].look, { h: 0.85, shape: "right", color: "#5f6f7a", color2: "#c9a15a" }); assert.equal(got.looks[1].look.parts.length, 4); assert.ok(got.notes);
     const task = looksTask(bedroom, list.map((l) => ({ ...l, room: "Зал" })), []); assert.match(task, /Предмет 2\. Пианино, type custom, ширина 1\.5 м, глубина 0\.6 м/); assert.match(task, /shape: straight/); continue;
   }
-  const got = readAnswer(m[1]); assert.ok(got.notes && got.rooms[0].objects.length);
-  if (!got.rooms[0].points) { assert.ok(i < 2); if (i) assert.deepEqual(got.rooms[0].objects.map((o) => [o.type, o.device]), [["spots", 7], ["curtain", 8], ["box", 9], ["sensor", 10], ["sensor", 11]]); continue; }
+  const got = readAnswer(m[1]); if (i === 1) { assert.equal(got.rooms[0].missing.length, 2); continue; } assert.ok(got.notes && got.rooms[0].objects.length);
+  if (!got.rooms[0].points) { assert.ok(i < 3); if (i) assert.deepEqual(got.rooms[0].objects.map((o) => [o.type, o.device]), [["spots", 7], ["curtain", 8], ["box", 9], ["sensor", 10], ["sensor", 11]]); continue; }
   const made = buildRooms(got), floor = { rooms: made.rooms.map((x) => x.room), items: [], devices: {} };
   made.rooms.forEach((x, n) => { const res = arrange(floor, n, x.objects); assert.equal(res.items.length, x.objects.length); assert.deepEqual([res.skipped, res.unsure], [[], []]); legal(floor, n, res.items); });
   assert.equal(made.rooms[0].room.x + made.rooms[0].room.w, made.rooms[1].room.x);
@@ -114,4 +114,18 @@ assert.match(planTask([]), /проход без двери, раздвижная
   const at = G.balconyDoor([room], glass), f = { rooms: [room], items: [glass, { type: "sofa", x: 1.6, y: at.y, rot: 270 }], devices: {} }; assert.deepEqual(blocking(f, none), ["Диван"]); clearExits(f); assert.equal(glass.flip, 1); assert.deepEqual(blocking(f, none), []);
   const g = { rooms: [room], items: [wall, { type: "chair", x: 3.5, y: 4.6, rot: 0 }, { type: "chair", x: 2.8, y: 4.6, rot: 0 }, { type: "chair", x: 4.1, y: 4.6, rot: 0 }, { type: "chair", x: 2.1, y: 4.6, rot: 0 }], devices: {} }; assert.equal(blocking(g, none).length, 1); clearExits(g); assert.equal(wall.flip, 1); assert.deepEqual(blocking(g, none), []);
   assert.match(describe(room, [wall, glass], "Зал", 1), /раздвижная дверь 3\.4 м[\s\S]*остекление в пол с балконной дверью 2\.4 м/); }
+// инженерия, отделка и «чего не видно» в ответе; проверка на странице для ИИ
+{ const o = readAnswer(JSON.stringify({ rooms: [{ name: "Спальня", objects: [], gone: [2, "x"], missing: ["Потолок", "", 5], finish: { floor: { material: "parquet", color: "#B99A72" }, walls: { material: "лава" }, accents: [{ wall: 2, material: "slat" }] },
+    fixtures: [{ type: "socket", x: 1, y: 2, wall: 4, ports: ["220", "lan"] }, { type: "ufo", x: 1, y: 1 }, { type: "spots", fixture: 3, device: 7 }] }] })).rooms[0];
+  assert.deepEqual(o.gone, [2]); assert.equal(o.missing[0], "Потолок"); assert.equal(o.fixtures.length, 2); assert.equal(o.fixtures[0].ports, "pl"); assert.deepEqual([o.fixtures[1].was, o.fixtures[1].device], [3, 7]);
+  assert.deepEqual(o.finish.floor, { m: "parquet", c: "#b99a72" }); assert.equal(o.finish.walls, undefined); assert.equal(o.finish.accents[2].m, "slat");
+  assert.deepEqual(checkAnswer('{"rooms":[{"name":"Кухня","objects":[],"fixtures":[{"type":"socket","x":1,"y":1}]}]}', "photos"), []);
+  assert.match(checkAnswer('{"rooms":[{"name":"Кухня","objects":[{"type":"ufo","x":1,"y":1}]}]}', "photos").join(), /ufo/); assert.match(checkAnswer('{"rooms":[{"name":"Кухня"}]}', "plan").join(), /points/); assert.match(checkAnswer("привет", "plan").join(), /JSON/); }
+// все примеры из руководства сами проходят проверку, а типы и отделка совпадают со схемой
+{ const { FIXTURES } = await import("../custom_components/bms_tablet/panel/fixtures.js"), { FLOORS, WALLS } = await import("../custom_components/bms_tablet/panel/catalog.js"), room = schema.properties.rooms.items.properties;
+  for (const [, code] of md.matchAll(/```json\n([\s\S]*?)```/g)) { const d = JSON.parse(code); if (d.rooms) assert.deepEqual(checkAnswer(code, d.rooms[0].points ? "plan" : "photos"), []); }
+  assert.deepEqual([...room.fixtures.items.properties.type.enum].sort(), Object.keys(FIXTURES).sort());
+  const part = md.slice(md.indexOf("## 10. "), md.indexOf("## 11. ")); for (const k of Object.keys(FIXTURES)) assert.ok(part.includes("`" + k + "`"), `в разделе 10 нет ${k}`);
+  assert.deepEqual(room.finish.anyOf[0].properties.floor.anyOf[0].properties.material.enum.filter(Boolean).sort(), Object.keys(FLOORS).sort()); assert.deepEqual(room.finish.anyOf[0].properties.walls.anyOf[0].properties.material.enum.filter(Boolean).sort(), Object.keys(WALLS).sort());
+  for (const m of [...Object.keys(FLOORS), ...Object.keys(WALLS)]) assert.ok(md.includes("`" + m + "`"), m); }
 console.log("ok plan-photo");

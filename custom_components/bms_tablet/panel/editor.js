@@ -405,16 +405,22 @@ class BmsTabletEditor extends HTMLElement {
       </div>`;
     this._bind();
     this._restoreFocus();
-    if (this._tab === "plan") this._mountPlan();
+    if (this._tab === "plan") this._mountPlan().catch((err) => { const host = this.shadowRoot.getElementById("plan-host"); if (host) host.textContent = "Редактор плана не загрузился: " + (err?.message || err); });
     else this._plan?._disposeView();
+    if (this._tab === "backgrounds") { this._mountPart("photos-host", "_photos", this._photoRoom); this._photoRoom = null; } else this._photoSeen = false;
+    if (this._tab === "rooms" && !this._search) this._mountPart("check-host", "_checks");
   }
 
-  /** Редактор плана живёт вне перерисовок панели, чтобы не терять черновик. */
-  async _mountPlan() {
+  /** Редактор плана живёт вне перерисовок панели, чтобы не терять черновик. С ним же работают фото комнат и сверка. */
+  _loadPlan() { return (this._planning ||= this._makePlan().catch((err) => { this._planning = null; throw err; })); }
+  async _makePlan() {
+    const tag = `?v=${encodeURIComponent(this._version || "dev")}`;
     if (!this._plan) {
       // версия в адресе — та же причина, что и у editor.js: не брать старый из кэша
-      const { PlanEditor } = await import(`./plan.js?v=${encodeURIComponent(this._version || "dev")}`);
+      const { PlanEditor } = await import(`./plan.js${tag}`);
       this._plan ||= new PlanEditor({
+        ws: (type, extra) => this._ws(type, extra),
+        openPhotos: (room) => this._openPhotos(room),
         areas: () => this._areas,
         entitiesOf: (area) => this._entitiesOf(area),
         roleOf: (area, entity) => this._roleOf(area, entity),
@@ -428,9 +434,26 @@ class BmsTabletEditor extends HTMLElement {
         setLamps: (sensor, list) => this._saveTies("drives", [[sensor, list.length ? list : null]]),
         save: async (plan) => { await this._ws("home/update", { patch: { plan } }); await this._reload(); },
       }, this._home.plan);
-    } else if (this._plan.view === "3d") this._plan.render();
-    this.shadowRoot.getElementById("plan-host")?.replaceChildren(this._plan.el);
+    }
+    const [{ PhotosTab }, { CheckTab }] = await Promise.all([import(`./photos-tab.js${tag}`), import(`./check-tab.js${tag}`)]);
+    const openPlan = (view) => { this._plan.view = view; this._tab = "plan"; this._render(); if (view === "2d") this._plan.render(); };
+    this._photos = new PhotosTab({ ws: (type, extra) => this._ws(type, extra), fetch: (path, init) => this._hass.fetchWithAuth(path, init), plan: this._plan, openPlan });
+    this._checks = new CheckTab({ plan: this._plan, openPlan });
+    return this._plan;
   }
+
+  async _mountPlan() {
+    const plan = await this._loadPlan(), host = this.shadowRoot.getElementById("plan-host"); if (!host) return;
+    host.replaceChildren(plan.el); if (plan.view === "3d") plan.render();
+  }
+
+  /** Фото комнат и сверка вставляются в свои вкладки и переживают перерисовку. */
+  async _mountPart(hostId, part, room) {
+    const host = () => this.shadowRoot.getElementById(hostId);
+    try { await this._loadPlan(); } catch (err) { if (host()) host().textContent = "Не загрузилось: " + (err?.message || err); return; }
+    if (!host()) return; host().replaceChildren(this[part].el); if (part === "_photos") { if (this._photoSeen && !room) return; this._photoSeen = true; await this._photos.show(room); } else this._checks.draw();
+  }
+  _openPhotos(room) { this._photoRoom = room; this._photoSeen = false; this._tab = "backgrounds"; this._render(); }
 
   /** Сводка: столько дом и уедет на планшет. */
   _renderStrip() {
@@ -493,6 +516,7 @@ class BmsTabletEditor extends HTMLElement {
         <button data-act="expand-all">${this._open.size ? "Свернуть всё" : "Развернуть всё"}</button>
         <button data-act="reset" class="danger">Сбросить все правки</button>
       </div>
+      ${query ? "" : `<div id="check-host"></div>`}
       <p class="hint">Комнаты и устройства заполнены автоматически из зон Home Assistant.
       Снимите галочки с лишнего, поправьте тип, где автоопределение ошиблось,
       и добавьте недостающее вручную. Комната без устройств тоже видна на планшете, спрятать её можно галочкой.</p>
@@ -652,6 +676,8 @@ class BmsTabletEditor extends HTMLElement {
     const backgrounds = this._config.backgrounds || {};
     const tablets = this._bgTablets(backgrounds);
     return `
+      <div id="photos-host"><p class="hint">Загрузка фото комнат…</p></div>
+      <h3>Фон на планшете</h3>
       <p class="hint">Общий фон применяется к главной странице и разделам. Фото комнаты появляется на её карточке и за устройствами. Масштаб и смещение действуют в обоих местах; затемнение и размытие — на фоне за устройствами.
       Ползунки видно сразу на снимке: где-то комнату хочется показать чётко,
       где-то фон должен просто не мешать карточкам.</p>

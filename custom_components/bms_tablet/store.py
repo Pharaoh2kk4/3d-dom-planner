@@ -1,11 +1,12 @@
 """Хранилище конфигурации объекта.
 
-Один объект — один файл `.storage/bms_tablet.config`. Внутри три раздела:
+Один объект — один файл `.storage/bms_tablet.config`. Внутри разделы:
 
 * `home`        — настройки дома: комнаты, их порядок, правки автоопределения;
 * `backgrounds` — фото комнат;
 * `plans`       — планы на день из календаря планшета;
-* `runtime`     — то, что дом помнит сам: таймер выключения, цвет ламп, цены.
+* `runtime`     — то, что дом помнит сам: таймер выключения, цвет ламп, цены;
+* `photos`      — фото комнат, по которым ИИ собирает мебель и отделку.
 
 Конфигурация одна на дом, а не одна на планшет. Планшет в квартире обычно
 один, а если их два — комнаты у них всё равно те же самые. Список планшетов,
@@ -23,6 +24,7 @@ import logging
 from copy import deepcopy
 from functools import wraps
 from .agenda import change as change_plans
+from .photos_data import change_photos, clean_photos
 from .validation import background_key, validate_doorstation, validate_home_patch, number
 
 from homeassistant.core import HomeAssistant, callback
@@ -82,12 +84,13 @@ def _migrate(data: dict[str, Any] | None) -> dict[str, Any]:
     home = data.get("home")
     if isinstance(home, dict) and home:
         home.setdefault("id", HOME_ID)
-        plans, runtime = data.get("plans"), data.get("runtime")
+        plans, runtime, photos = data.get("plans"), data.get("runtime"), clean_photos(data.get("photos"))
         return {
             "home": home,
             "backgrounds": backgrounds,
             **({"plans": plans} if isinstance(plans, list) else {}),
             **({"runtime": runtime} if isinstance(runtime, dict) else {}),
+            **({"photos": photos} if photos else {}),
         }
 
     tablets = data.get("tablets") or {}
@@ -213,7 +216,19 @@ class BmsTabletStore:
         """Таймер выключения, цвет ламп по щелчку и последние цены: не настройки, а память дома."""
         return self._data.get("runtime") or {}
 
+    @callback
+    def photos(self) -> dict[str, Any]:
+        """Фото комнат: их видит только администратор, планшету они не нужны."""
+        return self._data.get("photos") or {}
+
     # -------------------------------------------------------------- запись
+
+    @transaction
+    async def async_change_photos(self, change: dict[str, Any]) -> dict[str, Any]:
+        # Клиент фото не видит, поэтому ревизия прежняя.
+        self._data = {**self._data, "photos": change_photos(self.photos(), change)}
+        await self._store.async_save(self._data)
+        return self.photos()
 
     @transaction
     async def async_set_runtime(self, **changes: Any) -> None:

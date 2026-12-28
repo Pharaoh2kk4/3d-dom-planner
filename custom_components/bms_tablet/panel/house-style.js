@@ -161,6 +161,24 @@ export function houseStyle(THREE, RoundedBoxGeometry, { aniso = 8 } = {}) {
     pane: plain(0x8fc3ea, 0.04, 0.2, 1.2, { transparent: true, opacity: 0.36, emissive: 0x1d3a66, emissiveIntensity: 0.3 }),
   };
 
+  // доски рядами со сдвигом
+  const planks = (hex, n = 6) => (g, s) => {
+    const q = s / n; for (let i = 0; i < n; i++) { let x = -rnd() * s * 0.5; const start = x; while (x < start + s) { const w = Math.min(s * (0.4 + rnd() * 0.25), start + s - x), k = 0.86 + rnd() * 0.26; for (const o of [0, s]) { g.fillStyle = shade(hex, k); g.fillRect(x + o, i * q, w, q); for (let j = 0; j < 8; j++) { g.globalAlpha = 0.05 + rnd() * 0.14; g.fillStyle = shade(hex, rnd() > 0.4 ? 0.6 : 1.25); g.fillRect(x + o, (i + rnd()) * q, w, 1.5); } g.globalAlpha = 0.6; g.fillStyle = shade(hex, 0.45); g.fillRect(x + o, i * q, 2, q); g.globalAlpha = 1; } x += w; } g.globalAlpha = 0.6; g.fillStyle = shade(hex, 0.45); g.fillRect(0, i * q, s, 2); g.globalAlpha = 1; }
+  };
+  const bricks = (hex) => (g, s) => { g.fillStyle = shade(hex, 1.3); g.fillRect(0, 0, s, s); for (let j = 0; j < 12; j++) for (let i = -1; i < 4; i++) { const k = 0.8 + ((i + 4) % 4 * 7 + j * 5) % 11 / 28; g.fillStyle = shade(hex, k); g.fillRect((i + (j % 2) / 2) * s / 4 + 2, j * s / 12 + 2, s / 4 - 4, s / 12 - 4); } };
+  const weave = (hex, k = 1) => (g, s) => { for (let y = 0; y < s; y += 3) for (let x = 0; x < s; x += 3) { g.fillStyle = shade(hex, 1 - 0.09 * k + rnd() * 0.18 * k); g.fillRect(x, y, 3, 3); } };
+  const lines = (hex) => (g, s) => { g.fillStyle = shade(hex, 0.4); g.fillRect(0, 0, s, s); for (let i = 0; i < 16; i++) { const l = g.createLinearGradient(i * s / 16, 0, (i + 0.7) * s / 16, 0); l.addColorStop(0, shade(hex, 0.8)); l.addColorStop(0.5, shade(hex, 1.15)); l.addColorStop(1, shade(hex, 0.75)); g.fillStyle = l; g.fillRect(i * s / 16, 0, s / 16 * 0.7, s); } };
+  const FINISH = {
+    floor: { parquet: [0xa67a50, (c) => surface(herringbone(c), { size: 1024, tile: 1.5, turn: Math.PI / 4, rough: 0.5, env: 0.3 })], plank: [0xb08a62, (c) => surface(planks(c), { size: 1024, tile: 1.5, rough: 0.5, env: 0.3 })], tile: [C.stone, (c) => surface(slabs(c, 3, 2), { size: 1024, tile: 1.8, rough: 0.35, env: 0.4 })], stone: [C.stone, (c) => surface(slabs(c, 2), { size: 1024, tile: 2, rough: 0.42, env: 0.35 })], terrazzo: [0xd8d2c6, (c) => surface(terrazzo(c, [0x8a8076, 0xb9955e, 0x4d4f52, 0xf4efe6, 0xa77d63]), { size: 1024, tile: 1.6, rough: 0.38, env: 0.4 })], carpet: [0xa39a8c, (c) => surface(weave(c), { size: 256, tile: 0.5, rough: 1, env: 0.05 })], concrete: [C.concrete, (c) => surface(plaster(c, 2.4), { tile: 2.2, rough: 0.85 })] },
+    walls: { paint: [C.plaster, (c) => surface(plaster(c, 0.7), { tile: 2.6, rough: 0.95, env: 0.2 })], wallpaper: [C.plaster, (c) => surface(weave(c, 0.45), { size: 256, tile: 0.4, rough: 0.95, env: 0.12 })], wood: [C.walnut, (c) => surface(veneer(c), { tile: 0.9, rough: 0.5, env: 0.32 })], slat: [C.walnut, (c) => surface(lines(c), { size: 512, tile: 0.64, rough: 0.55, env: 0.3 })], tile: [0xcfc8bb, (c) => surface(slabs(c, 2, 2), { size: 512, tile: 1.2, rough: 0.28, env: 0.5 })], stone: [C.stone, (c) => surface(slabs(c, 1, 9), { size: 1024, tile: 1.4, rough: 0.35, env: 0.4 })], brick: [0x9a5b43, (c) => surface(bricks(c), { tile: 1, rough: 0.9 })], concrete: [C.concrete, (c) => surface(plaster(c, 2.4), { tile: 2.2, rough: 0.85 })] },
+  };
+  const laid = new Map();
+  /** Отделка по виду и цвету: {m, c}. Близкие цвета сводятся вместе, чтобы не плодить картинки. */
+  function finish(where, { m, c }, usual) {
+    const kind = FINISH[where][m] ? m : FINISH[where][usual] ? usual : Object.keys(FINISH[where])[0], [own, make] = FINISH[where][kind], hex = c ? [1, 3, 5].reduce((v, i) => v * 256 + Math.min(255, Math.round(parseInt(c.slice(i, i + 2), 16) / 6) * 6), 0) : own, key = `${where}/${kind}/${hex}`;
+    if (!laid.has(key)) laid.set(key, make(hex)); return laid.get(key);
+  }
+
   // рисунок ложится по размеру детали, а не растягивается; at - место в доме, чтобы соседние куски сходились
   function fit(geo, m, at) {
     const { tile, grain } = m.userData; if (!tile) return geo;
@@ -362,5 +380,5 @@ export function houseStyle(THREE, RoundedBoxGeometry, { aniso = 8 } = {}) {
     });
   }
 
-  return { M, PALETTE, fit, bar, rod, disc, doorLeaf, doorCasing, sash, windowFrame, glazingFrame, tread, railing, slatPanel, art, bake, surface, veneer, floorFor };
+  return { M, PALETTE, fit, bar, rod, disc, doorLeaf, doorCasing, sash, windowFrame, glazingFrame, tread, railing, slatPanel, art, bake, surface, veneer, floorFor, finish };
 }

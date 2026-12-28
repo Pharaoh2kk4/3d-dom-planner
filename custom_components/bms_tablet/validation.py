@@ -85,6 +85,15 @@ PLAN_MODELS = (
     "lamp", "spots", "track", "strip", "sconce", "floorlamp", "stairlight", "flood", "curtain", "roller", "gate", "camera", "doorbell",
     "tv", "speaker", "radiator", "convector", "thermostat", "fridge", "stove", "washer", "dryer", "dishwasher", "microwave", "boiler",
     "furnace", "robot", "box")
+# Инженерия на плане: FIXTURES в panel/fixtures.js.
+PLAN_LIGHTS = ("spots", "track", "strip", "lamp", "linear", "lightbox", "sconce", "floorlamp")
+PLAN_COVERS = ("curtain", "tulle", "roller")
+PLAN_SENSORS = ("leak", "smoke", "motion", "contact", "climate")
+PLAN_FIXTURES = PLAN_LIGHTS + PLAN_COVERS + PLAN_SENSORS + (
+    "cassette", "trench", "thermostat", "fan", "towelrail", "hood", "socket", "switch", "intercom", "router", "valve")
+SWITCH_KINDS = ("pass", "dimmer", "master", "touch")
+FLOOR_FINISH = ("parquet", "plank", "tile", "stone", "terrazzo", "carpet", "concrete")
+WALL_FINISH = ("paint", "wallpaper", "wood", "slat", "tile", "stone", "brick", "concrete")
 LOOK_SHAPES = ("straight", "left", "right", "rect", "round", "doors", "sliding", "mirror", "sink", "plain")
 LOOK_MATERIALS = ("matte", "gloss", "wood", "cloth", "leather", "metal", "glass")
 MAX_LOOK_PARTS = 60
@@ -111,6 +120,64 @@ def validate_look(look):
         for key in ("w", "h", "d"): number(part[key], 0.001, 1.01)
 
 
+def fixture_domains(kind):
+    """Чем вещь с чертежа бывает в Home Assistant."""
+    if kind in PLAN_LIGHTS: return ("light", "switch")
+    if kind in PLAN_COVERS: return ("cover",)
+    if kind in PLAN_SENSORS: return ("binary_sensor", "sensor")
+    if kind == "intercom": return ("camera",)
+    return LINK_DOMAINS
+
+
+def validate_fixture(fix):
+    """Розетка, выключатель, свет, шторы, климат или датчик из проекта."""
+    bad = ValueError("Некорректная инженерия на плане")
+    if not isinstance(fix, dict) or set(fix) - {"type", "x", "y", "rot", "w", "d", "h", "name", "entity", "group", "smart", "more", "ports", "keys", "kind", "ip"}: raise bad
+    if fix.get("type") not in PLAN_FIXTURES: raise bad
+    more = fix.get("more", [])
+    if not isinstance(more, list) or len(more) > 100: raise bad
+    for body in [fix, *more]:
+        if not isinstance(body, dict) or (body is not fix and set(body) - {"x", "y", "rot", "w"}): raise bad
+        for key in ("x", "y"): number(body.get(key), 0, 200)
+        number(body.get("rot", 0), 0, 360)
+        if "w" in body: number(body["w"], 0.1, 20)
+    if "d" in fix: number(fix["d"], 0.1, 6)
+    if "h" in fix: number(fix["h"], 0, 6)
+    if "name" in fix: text(fix["name"], 60)
+    if "group" in fix: text(fix["group"], 12)
+    for key in ("smart", "ip"):
+        if key in fix and not isinstance(fix[key], bool): raise bad
+    if "ports" in fix and (fix["type"] != "socket" or not isinstance(fix["ports"], str) or not re.fullmatch(r"[pult]{1,10}", fix["ports"])): raise bad
+    if "kind" in fix and (fix["type"] != "switch" or fix["kind"] not in SWITCH_KINDS): raise bad
+    if "keys" in fix:
+        keys = fix["keys"]
+        if fix["type"] != "switch" or not isinstance(keys, list) or not 1 <= len(keys) <= 6: raise bad
+        for key in keys:
+            if not isinstance(key, list) or len(key) > 20: raise bad
+            for group in key: text(group, 12)
+    if "entity" in fix and entity_id(fix["entity"], fixture_domains(fix["type"])) is None: raise bad
+
+
+def validate_finish(finish):
+    """Отделка комнаты с фото: пол, стены, потолок и отдельные стены по номерам."""
+    bad = ValueError("Некорректная отделка комнаты")
+    if not isinstance(finish, dict) or set(finish) - {"floor", "walls", "ceiling", "accents"}: raise bad
+
+    def skin(value, kinds):
+        if not isinstance(value, dict) or set(value) - {"m", "c"}: raise bad
+        if "m" in value and value["m"] not in kinds: raise bad
+        if "c" in value and (not isinstance(value["c"], str) or not COLOR.fullmatch(value["c"])): raise bad
+
+    if "floor" in finish: skin(finish["floor"], FLOOR_FINISH)
+    if "walls" in finish: skin(finish["walls"], WALL_FINISH)
+    if "ceiling" in finish: skin(finish["ceiling"], ())
+    accents = finish.get("accents", {})
+    if not isinstance(accents, dict) or len(accents) > 60: raise bad
+    for wall, value in accents.items():
+        if not re.fullmatch(r"[1-9]\d?", str(wall)): raise bad
+        skin(value, WALL_FINISH)
+
+
 def validate_plan(plan):
     """Нарисованный план: этажи, комнаты в метрах, двери, окна, места устройств."""
     if plan is None:
@@ -125,14 +192,20 @@ def validate_plan(plan):
     floors = plan.get("floors")
     if not isinstance(floors, list) or len(floors) > 10: raise bad
     for floor in floors:
-        if not isinstance(floor, dict) or set(floor) - {"name", "rooms", "items", "devices"}: raise bad
+        if not isinstance(floor, dict) or set(floor) - {"name", "rooms", "items", "devices", "fixtures"}: raise bad
         text(floor.get("name"), 100)
         rooms, items, devices = floor.get("rooms"), floor.get("items"), floor.get("devices")
         if not isinstance(rooms, list) or not isinstance(items, list) or not isinstance(devices, dict): raise bad
         if len(rooms) > 200 or len(items) > 500 or len(devices) > 2000: raise bad
+        fixtures = floor.get("fixtures", [])
+        if not isinstance(fixtures, list) or len(fixtures) > 1500: raise bad
+        for fix in fixtures: validate_fixture(fix)
         for room in rooms:
-            if not isinstance(room, dict) or set(room) - {"area_id", "name", "x", "y", "w", "h", "points", "kind"}: raise bad
+            if not isinstance(room, dict) or set(room) - {"area_id", "name", "x", "y", "w", "h", "points", "kind", "id", "finish", "real"}: raise bad
             if "kind" in room and room["kind"] != "balcony": raise bad
+            if "id" in room and (not isinstance(room["id"], str) or not re.fullmatch(r"[\w-]{4,40}", room["id"])): raise bad
+            if "finish" in room: validate_finish(room["finish"])
+            if "real" in room and room["real"] is not True: raise bad
             text(room.get("area_id"), 128, True)
             text(room.get("name", ""), 100, True)
             for key in ("x", "y", "w", "h"): number(room.get(key), 0, 200)

@@ -33,7 +33,7 @@
  */
 // та же версия, что у этого файла: иначе после обновления браузер подсунет старые части из кэша
 const VERSION = new URL(import.meta.url).search;
-const { GLASS, HALL: hall, OPENING, TECH: tech, WALL: T, WET: wet, area, corners, doorSwing, footprint, freeSpan, hardWalls, inside, isBalcony, nearWall, onRun, openingFor, panesOf, pushInside, roomAt, slidePanels, wallRuns } = await import(`./plan-geo.js${VERSION}`);
+const { GLASS, HALL: hall, OPENING, TECH: tech, WALL: T, WET: wet, area, corners, doorSwing, edges, footprint, freeSpan, hardWalls, inside, isBalcony, nearWall, onRun, openingFor, panesOf, pushInside, roomAt, slidePanels, wallRuns } = await import(`./plan-geo.js${VERSION}`);
 
 const H = 1.45;       // стены подрезаны, чтобы видеть комнаты сверху
 const K = 1.65;       // во сколько раз они вырастают, когда зашли внутрь
@@ -103,13 +103,13 @@ const CSS = `
 let studio = null;
 
 async function loadStudio() {
-  const [THREE, orbit, rounded, style, furniture, icons, brushes, outside] = await Promise.all([
+  const [THREE, orbit, rounded, style, furniture, icons, brushes, outside, fixes] = await Promise.all([
     import("./vendor/three.module.min.js"), import("./vendor/OrbitControls.js"), import("./vendor/RoundedBoxGeometry.js"),
     import(`./house-style.js${VERSION}`), import(`./furniture.js${VERSION}`), import(`./icons3d.js${VERSION}`),
-    import(`./town-kit.js${VERSION}`), import(`./around.js${VERSION}`),
+    import(`./town-kit.js${VERSION}`), import(`./around.js${VERSION}`), import(`./fix3d.js${VERSION}`),
   ]);
   const S = style.houseStyle(THREE, rounded.RoundedBoxGeometry, { aniso: 8 });
-  return { THREE, OrbitControls: orbit.OrbitControls, S, furniture, k: furniture.kit(THREE, S), ICONS: icons.ICONS, iconFor: icons.iconFor, lights: lampSet(THREE), town: brushes.townKit({ THREE, S, lampShader }), surround: outside.surround, gpu: null, idle: 0 };
+  return { THREE, OrbitControls: orbit.OrbitControls, S, furniture, k: furniture.kit(THREE, S), ICONS: icons.ICONS, iconFor: icons.iconFor, lights: lampSet(THREE), town: brushes.townKit({ THREE, S, lampShader }), surround: outside.surround, engineering: fixes.engineering, gpu: null, idle: 0 };
 }
 
 /** Лампы считаем сами: список горящих плюс карта «какая комната в этой точке». У каждого этажа набор свой, перед кадром он передаётся материалам. */
@@ -355,7 +355,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     hole: footprint(it, 1.04 * (it.w || 1), it.d || 2.4) }));
   const wells = stairs.filter((s) => !s.up).map((s) => s.hole), shafts = stairs.filter((s) => s.up).map((s) => s.hole);
   const within = (poly) => (hole) => hole.every((p) => inside(poly, p.x, p.y));
-  polys.forEach((p, i) => sheet(p, wells.filter(within(p)), isBalcony(rooms[i]) ? M.paving : M[S.floorFor(names[i])], 0));
+  polys.forEach((p, i) => sheet(p, wells.filter(within(p)), rooms[i].finish?.floor ? S.finish("floor", rooms[i].finish.floor, S.floorFor(names[i])) : isBalcony(rooms[i]) ? M.paving : M[S.floorFor(names[i])], 0));
 
   const stairGlow = own(new THREE.MeshBasicMaterial({ color: 0xffe0b0 }));
   for (const s of stairs) {
@@ -480,7 +480,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     zone(f, w, GLAZED, 0.24, 0, GLAZED / 2, 0, motor ? () => push(motor) : byHand(win, "Балконная дверь", () => { win.open = win.open ? 0 : 2; memory.set(key, win.open); stir(); }), { d: motor, leaf: true, say: "Балконная дверь" });
     const [a, b] = [P(side * edge), P(side * (edge - sw))].sort((p, q) => p - q); gate(run, a, b, win); if (a - (h.t - w / 2) > 0.1) gate(run, h.t - w / 2, a); if (h.t + w / 2 - b > 0.1) gate(run, b, h.t + w / 2);
     win.motor = motor; win.wide = 2; win.at = { x: win.x, y: win.y }; windows.push(win);
-    if (win.street) spill(run, h.t, out, w, 1.5, () => glowOf(win.room) * (win.curtain ? win.curtain.open() : 1), sides.includes(-1));
+    if (win.street) spill(run, h.t, out, w, 1.5, () => glowOf(win.room) * passes(win), sides.includes(-1));
   };
 
   const doorAt = (g, run, h) => {
@@ -525,7 +525,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     animate(() => tilt.rotation.x, (v) => { tilt.rotation.x = v; }, () => (win.open === 1 ? -0.24 : 0));
     zone(f, w, 0.8, 0.3, 0, 0.85, 0, motor ? () => push(motor) : byHand(win, "Окно", () => { win.open = (win.open + 1) % 3; memory.set(key, win.open); stir(); }), { d: motor, leaf: true, say: "Окно" });
     win.motor = motor; win.wide = 2; win.at = { x: win.x, y: win.y }; windows.push(win);
-    if (win.street) spill(run, h.t, out, w, 1.5, () => glowOf(win.room) * (win.curtain ? win.curtain.open() : 1), sides.includes(-1));
+    if (win.street) spill(run, h.t, out, w, 1.5, () => glowOf(win.room) * passes(win), sides.includes(-1));
   };
 
   /** Пятно света из проёма на полу соседней комнаты или на земле. */
@@ -576,6 +576,21 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     }
   }
 
+  // отделка с фото: обои, краска, плитка лежат на стене со стороны своей комнаты
+  rooms.forEach((r, i) => {
+    const f = r.finish; if (!f || (!f.walls && !f.accents)) return; const list = edges(r), hard = r.hard && new Set(r.hard.map((e) => `${e.a.x}|${e.a.y}|${e.b.x}|${e.b.y}`));
+    list.forEach((e, n) => {
+      const skin = f.accents?.[n + 1] || f.walls; if (!skin || (hard && !hard.has(`${e.a.x}|${e.a.y}|${e.b.x}|${e.b.y}`))) return;
+      const turn = (p, q) => (p.u.x * q.u.y - p.u.y * q.u.x) * (p.u.x * p.n.y - p.u.y * p.n.x) > 0 ? T / 2 : -T / 2; // внутренний угол короче, наружный длиннее
+      const from = turn(list.at(n - 1), e), to = e.len - turn(e, list[(n + 1) % list.length]), g = new THREE.Group(), m = S.finish("walls", skin), lie = T / 2 + 0.0015;
+      const ends = [e.a, e.b].map((p) => runs.find((q) => Math.abs(q.u.x * e.u.y - q.u.y * e.u.x) < 0.01 && Math.abs(onRun(q, 0).x * -q.u.y + onRun(q, 0).y * q.u.x - (p.x * -q.u.y + p.y * q.u.x)) < 0.02)); if (!ends[0]) return;
+      const holes = ends[0].holes.map((h) => { const c = onRun(ends[0], h.t); return { it: h.it, t: (c.x - e.a.x) * e.u.x + (c.y - e.a.y) * e.u.y, w: h.w + 0.02 }; }).filter((h) => h.t + h.w / 2 > from && h.t - h.w / 2 < to).sort((a, b) => a.t - b.t);
+      g.position.set(e.a.x + e.n.x * lie, 0, e.a.y + e.n.y * lie); g.rotation.y = Math.atan2(e.n.x, e.n.y); walls.add(g); const dir = Math.cos(g.rotation.y) * e.u.x - Math.sin(g.rotation.y) * e.u.y;
+      const lay = (a, b, y1, y2) => { a = Math.max(a, from); b = Math.min(b, to); if (b - a < 0.02 || y2 - y1 < 0.01) return; const geo = new THREE.PlaneGeometry(b - a, y2 - y1), uv = geo.attributes.uv, tile = m.userData.tile || 1; for (let j = 0; j < 4; j++) uv.setXY(j, (a + uv.getX(j) * (b - a)) / tile, (y1 + uv.getY(j) * (y2 - y1)) * K / tile); const o = new THREE.Mesh(geo, m); o.position.set(dir * (a + b) / 2, (y1 + y2) / 2, 0); o.receiveShadow = true; o.userData.skin = true; g.add(o); };
+      let at = from; for (const h of holes) { const a = h.t - h.w / 2, b = h.t + h.w / 2; lay(at, a, 0.075, H); if (h.it.kind === "balcony") lay(a, b, GLAZED, H); else if (h.it.type === "window") { lay(a, b, 0.075, 0.48); lay(a, b, 1.22, H); } else { lay(a, b, DOOR_H, H); const o = g.children.at(-1); if (o) { o.visible = false; roomOnly.push(o); } } at = Math.max(at, b); } lay(at, to, 0.075, H);
+    });
+  });
+
   // перила балкона: участки, которые сходятся углами, идут одной лентой
   {
     const rest = runs.filter((r) => r.rail).map((r) => [onRun(r, r.from), onRun(r, r.to)]), near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.05;
@@ -607,11 +622,12 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   const behind = (p, rot, back) => {
     const i = roomOf(p), look = lookOf(rot), wall = i < 0 ? outerWall(p) : nearWall(rooms[i], p, look); if (!wall) return null;
     const gap = wall.dist - T / 2 - back; if (gap > 0.3) return null;
-    return { wall, x: p.x - look.x * gap, y: p.y - look.y * gap, ry: Math.atan2(wall.n.x, wall.n.y) };
+    return { wall, real: !!rooms[i]?.real, x: p.x - look.x * gap, y: p.y - look.y * gap, ry: Math.atan2(wall.n.x, wall.n.y) };
   };
   const onWall = (o, x, y, z, ry) => { o.position.set(x, y, z); o.rotation.y = ry; walls.add(o); return o; };
   const accents = [], hung = []; // hung - то, что висит на стене: когда стены опущены, его не видно
   const accent = (back, kind, want) => {
+    if (back.real && kind !== "splash") return; // комната собрана по фото: рейки и картины только те, что есть на самом деле
     const { wall } = back, x = wall.x + wall.n.x * T / 2, z = wall.y + wall.n.y * T / 2, half = Math.min(want / 2, freeSpan(floor.items, wall, wall.x, wall.y));
     if (half < 0.3 || accents.some((a) => Math.hypot(a.x - x, a.z - z) < a.half + half + 0.1)) return;
     accents.push({ x, z, half });
@@ -668,11 +684,16 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   const toneOf = new Map(); // шторы одной комнаты одного цвета
   const devices = [], cloths = [], curtainTones = [0x6d7f86, 0xb09a7c, 0xc9b189];
   const backlit = (cloth, d) => { const c = { cloth, d, to: 0 }; cloths.push(c); animate(() => cloth.emissiveIntensity, (v) => { cloth.emissiveIntensity = v; }, () => c.to, 6); }; // просвет ткани меняется вместе со шторой, а не ступеньками
-  const curtainOn = (win, d) => {
-    const g = new THREE.Group(); win.group.add(g);
-    if (d.roller) roller(g, win.w, d, win.tall && 1.2); else drape(g, win.w, -0.275, d); // перед подоконником, а не сквозь него
+  /** more: {full - от потолка до пола, w - ширина ниши, x - её середина относительно окна}. */
+  const curtainOn = (win, d, more = {}) => {
+    const g = new THREE.Group(); win.group.add(g); g.position.x = more.x || 0;
+    if (d.roller) roller(g, win.w, d, win.tall && 1.2); else drape(g, more.w || win.w, -0.275, d, more); // перед подоконником, а не сквозь него
     win.curtain = { open: () => d.position / 100 };
   };
+  /** Тюль висит между окном и шторой: днём пропускает свет, но рассеивает его. */
+  const tulleOn = (win, d, more) => { const g = new THREE.Group(); win.group.add(g); g.position.x = more.x || 0; drape(g, more.w || win.w, -0.2, d, { ...more, sheer: true }); win.tulle = { open: () => d.position / 100 }; };
+  /** Сколько света пропускает то, что висит на окне: 0..1. */
+  function passes(w) { return (w.curtain ? w.curtain.open() : 1) * (w.tulle ? 0.7 + 0.3 * w.tulle.open() : 1); }
   /** Рулонная штора: вал над окном, полотно опускается до подоконника. */
   function roller(g, w, d, deep = 0) {
     const cloth = own(mat(0xe2d8c6, 0.95).clone()), top = 1.235, tall = deep || 0.735, z = -0.125; cloth.side = THREE.DoubleSide; cloth.emissive.copy(cloth.color); cloth.emissiveIntensity = 0; backlit(cloth, d);
@@ -682,17 +703,17 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     animate(() => o.scale.y, (v) => { o.scale.y = v; rod.position.y = top - tall * v; }, () => 1 - flow(d) / 100 * 0.95, 4);
     zone(g, w + 0.1, 0.18, 0.12, 0, top, z, () => tap(d), { d }); zone(o, w, tall, 0.1, 0, -tall / 2, -0.04, () => tap(d), { d }); // ближе к комнате, чем зона окна: опущенная штора закрывает его и от касаний
   }
-  function drape(g, w, z, d) {
-    const half = w / 2 + 0.18, tint = toneOf.get(d.room) ?? toneOf.set(d.room, devices.length % 3).get(d.room), cloth = own(mat(curtainTones[tint], 0.95).clone()); cloth.side = THREE.DoubleSide; cloth.emissive.copy(cloth.color); cloth.emissiveIntensity = 0; backlit(cloth, d);
-    const rail = S.rod(g, 0.013, w + 0.42, M.brass, 0, 0, 0); rail.rotation.z = Math.PI / 2; rail.position.set(0, 1.385, z);
+  function drape(g, w, z, d, { full = false, sheer = false } = {}) {
+    const half = w / 2 + (full ? 0.02 : 0.18), tint = toneOf.get(d.room) ?? toneOf.set(d.room, devices.length % 3).get(d.room), cloth = own(mat(sheer ? 0xf4f1ea : curtainTones[tint], 0.95).clone()), tall = full ? 1.4 : 1.03, cy = full ? 0.722 : 0.855; cloth.side = THREE.DoubleSide; cloth.emissive.copy(cloth.color); cloth.emissiveIntensity = 0; backlit(cloth, d); if (sheer) { cloth.transparent = true; cloth.opacity = 0.42; cloth.depthWrite = false; }
+    if (full) bar(g, w, 0.02, 0.03, M.graphite, 0, 1.422, z); else {
+    const rail = S.rod(g, 0.013, w + 0.42, M.brass, 0, 0, 0); rail.rotation.z = Math.PI / 2; rail.position.set(0, 1.385, z); [-1, 1].forEach((s) => ball(g, 0.024, M.brass, s * (w / 2 + 0.21), 1.385, z)); }
     [-1, 1].forEach((s) => {
-      ball(g, 0.024, M.brass, s * (w / 2 + 0.21), 1.385, z);
-      const geo = new THREE.PlaneGeometry(half, 1.03, 48, 1), p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin((p.getX(i) + half / 2) * 48) * 0.028);
+      const folds = Math.max(48, Math.round(half * 44)), geo = new THREE.PlaneGeometry(half, tall, folds, 1), p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin((p.getX(i) + half / 2) * (sheer ? 70 : 48)) * (sheer ? 0.016 : 0.028));
       geo.translate(-s * half / 2, 0, 0); geo.computeVertexNormals();
-      const o = new THREE.Mesh(geo, cloth); o.position.set(s * (w / 2 + 0.14), 0.855, z + s * 0.012); // края заходят друг за друга, щели нет
-      o.castShadow = o.receiveShadow = true; g.add(o);
+      const o = new THREE.Mesh(geo, cloth); o.position.set(s * (w / 2 + (full ? -0.01 : 0.14)), cy, z + s * 0.012); // края заходят друг за друга, щели нет
+      o.castShadow = o.receiveShadow = !sheer; g.add(o);
       animate(() => o.scale.x, (v) => { o.scale.x = v; }, () => 1 - flow(d) / 100 * 0.78, 5);
-      zone(o, half, 1.03, 0.1, -s * half / 2, 0, 0, () => tap(d), { d });
+      zone(o, half, tall, 0.1, -s * half / 2, 0, 0, () => tap(d), { d });
     });
   }
 
@@ -873,6 +894,17 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     const g = new THREE.Group(); g.position.set(wall.x + wall.n.x * (T / 2 + off), 0.86, wall.y + wall.n.y * (T / 2 + off)); g.rotation.y = Math.atan2(wall.n.x, wall.n.y); house.add(g);
     hangs.push({ g, y: 0.86, top: 1.2, x: wall.x, y2: wall.y }); boards.push({ g, room, yard });
   }
+  // то, что нарисовано на чертеже: розетки, выключатели, свет группами. Придумывать своё рядом с ним уже не нужно
+  const drafts = [], ordinary = [], fixtures = floor.fixtures || [], has3 = (type) => fixtures.some((f) => f.type === type);
+  const eng = studio.engineering({ THREE, S, M, k, furniture, floor, rooms, roomOf, nearWall, outerWall, T, top: H * K, house, marks, hangs, zone, halo, tap, own, poolTex, windows, curtainOn, tulleOn, thermostat, monitor, animate, bulky });
+  fixtures.forEach((fx, n) => {
+    const model = eng.modelOf(fx), role = fx.entity ? api.role(fx.entity) || "other" : "", room = roomOf(fx), base3 = { fix: fx, model, room, live: [], position: 100, on: false, bright: 1, at: V3(fx.x, 1, fx.y) };
+    if (fx.type === "switch") { const g = eng.hang(fx, eng.heightOf(fx)); if (g) boards.push({ g, room, keys: fx.keys || [[]], fix: fx }); return; }
+    if (!fx.entity) { const key = `${floor.name}|fix|${fx.type}|${fx.x}|${fx.y}`, d = { ...base3, id: "", key, role: model === "curtain" ? "cover" : "", planned: true, watch: true, name: eng.nameOf(fx) }; if (d.role) d.position = memory.get(key, 100); else d.on = memory.get(key, false); eng.put(d, fx); if (d.lamp || d.role) drafts.push(d); d.live.forEach((f) => f(d.on, 1)); return; }
+    const d = { ...base3, id: fx.entity, role, name: api.name(fx.entity), call: fx.name || null, watch: furniture.WATCH_ONLY.includes(model) || role.startsWith("sensor_") }; d.name = d.call || d.name;
+    if (!eng.put(d, fx)) ordinary.push([fx.entity, { x: fx.x, y: fx.y, rot: fx.rot }]); else devices.push(d);
+  });
+  eng.finish(devices);
   {
     const lit = new Map(); [...Object.entries(floor.devices).filter(([id, p]) => FIXTURES.includes(modelAt(id, p))).map(([, p]) => roomOf(p)), ...distant.map((d) => d.room)].forEach((i) => lit.set(i, (lit.get(i) || 0) + 1));
     if (lit.has(-1) && entrance) { // двор: один выключатель в доме у входа, второй снаружи
@@ -880,12 +912,12 @@ async function storey(host, plan, floorIndex, api, start, kin) {
       board(i >= 0 && (besideDoor(i, entrance) || besideDoor(i)), i, true);
       board(outsideSpot(), -1, true, 0.045);
     }
-    lit.forEach((keys, i) => { if (i >= 0) board(besideDoor(i, null, boardWidth(keys) / 2), i, false); });
+    if (!has3("switch")) lit.forEach((keys, i) => { if (i >= 0) board(besideDoor(i, null, boardWidth(keys) / 2), i, false); });
   }
   // домофон: экран в доме у входа, а если панели на плане нет, то и она сама у двери снаружи
   if (entrance) {
     const drawn = Object.entries(floor.devices).some(([id, p]) => modelAt(id, p) === "doorbell"), i = rooms.findIndex((r) => nearWall(r, entrance).dist < 0.25);
-    if (i >= 0 && (drawn || api.door?.())) { const spot = besideDoor(i, entrance, 0.18) || besideDoor(i, null, 0.18); if (spot) monitor(spot); }
+    if (i >= 0 && (drawn || api.door?.()) && !has3("intercom")) { const spot = besideDoor(i, entrance, 0.18) || besideDoor(i, null, 0.18); if (spot) monitor(spot); }
     const out = !drawn && api.door?.() ? outsideSpot() : null;
     if (out) {
       const g = furniture.build(k, "doorbell").group; g.position.set(out.x + out.n.x * T / 2, 0.6, out.y + out.n.y * T / 2); g.rotation.y = Math.atan2(out.n.x, out.n.y); house.add(g); hangs.push({ g, y: 0.6, top: 1.15, x: out.x, y2: out.y });
@@ -902,10 +934,25 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   };
   /** Нажатие на клавишу: если горит хоть одна её лампа, гасим все, иначе включаем все. */
   const flip = (list, title, from) => {
-    const mine = list.filter((d) => can(d) && !d.lost), on = mine.some((d) => d.on); if (!mine.length) return tell(`${title}: нет связи`);
-    mine.filter((d) => d.on === on).forEach((d) => command(d, !on)); tell(`${title}: ${on ? "выключено" : "включено"}`); trace(from, mine);
+    const mine = list.filter((d) => d.planned || (can(d) && !d.lost)), on = mine.some((d) => d.on); if (!mine.length) return tell(`${title}: нет связи`);
+    mine.filter((d) => d.on === on).forEach((d) => (d.planned ? pretend(d) : command(d, !on))); tell(`${title}: ${on ? "выключено" : "включено"}`); trace(from, mine);
   };
-  function wire({ g, room, yard }) {
+  /** Выключатель с чертежа: каждая клавиша ведёт свои группы света, где бы они ни были. */
+  const wireDrawn = ({ g, keys, fix }) => {
+    const all = [...devices, ...drafts].filter((d) => d.lamp && d.fix), step = keys.length > 1 ? 0.075 : 0.09, w = keys.length * step + 0.018, master = fix.kind === "master", title = fix.name || (master ? "Выключить весь свет" : "Выключатель"), lampsOf = (key) => (master && !key.length ? [...devices, ...drafts].filter((d) => d.lamp) : all.filter((d) => d.fix.group && key.includes(d.fix.group)));
+    bar(g, w + 0.008, 0.108, 0.007, M.brass, 0, -0.054, 0.0035, 0.004); bar(g, w, 0.1, 0.012, M.graphite, 0, -0.05, 0.006, 0.006);
+    keys.forEach((key, n) => {
+      const list = lampsOf(key), o = new THREE.Group(), x = (n - (keys.length - 1) / 2) * step, light = own(new THREE.MeshBasicMaterial({ toneMapped: false })), lit = () => list.some((d) => d.on && !d.lost), show = () => { light.color.set(lit() ? 0xffc873 : 0x4a4740); };
+      o.position.set(x, 0, 0.012); g.add(o); bar(o, step - 0.008, 0.084, 0.01, master ? M.brass : M.graphiteMatte, 0, -0.042, 0.003, 0.004); bar(o, 0.02, 0.005, 0.003, light, 0, 0.026, 0.009, 0.001);
+      if (fix.kind === "dimmer") cyl(o, 0.02, 0.02, 0.014, M.brass, 0, -0.007, 0.012).rotation.x = Math.PI / 2;
+      let tilt = 0; animate(() => tilt, (v) => { tilt = v; o.rotation.x = v; }, () => (lit() ? 0.07 : -0.07), 18); list.forEach((d) => d.live.push(show)); show();
+      const call = () => (list.length === 1 ? list[0].name : list.length ? `${title}: ${[...new Set(list.map((d) => d.name))].slice(0, 3).join(", ")}` : `${title}: его свет на чертеже не отмечен`);
+      zone(g, step, 0.16, 0.08, x, 0, 0.04, () => (list.length ? (master ? list.filter((d) => d.on).length ? flip(list, title, g) : tell("Весь свет уже выключен") : flip(list, call(), g)) : tell(call())), { inRoom: true, say: call });
+    });
+    const every = [...new Set(keys.flatMap(lampsOf))]; if (every.length) zone(g, Math.max(0.3, w), 0.3, 0.1, 0, 0, 0.04, () => (master && !every.some((d) => d.on) ? tell("Весь свет уже выключен") : flip(every, title, g)), { fromAfar: true });
+  };
+  function wire(plate) {
+    if (plate.keys) return wireDrawn(plate); const { g, room, yard } = plate;
     const lamps = [...devices, ...distant].filter((d) => FIXTURES.includes(d.model) && d.room === (yard ? -1 : room)); if (!lamps.length) return;
     const title = yard ? "Свет во дворе" : api.roomName?.(rooms[room]) || rooms[room].name || "Свет";
     const keys = yard ? [lamps] : lamps.length > ROCKERS ? [...lamps.slice(0, ROCKERS - 1).map((d) => [d]), lamps.slice(ROCKERS - 1)] : lamps.map((d) => [d]), step = 0.11, w = boardWidth(keys.length);
@@ -934,7 +981,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     if (it.type === "washer") d.stack = g.position;
     devices.push(d); touch(d, g, box);
   }
-  for (const [id, p] of Object.entries(floor.devices)) {
+  for (const [id, p] of [...Object.entries(floor.devices), ...ordinary]) {
     const role = api.role(id) || "other"; if (role === "remote") continue; // ИК-пульт видит только монтажник на чертеже
     const name = api.name(id), picked = modelAt(id, p), model = picked === "roller" ? "curtain" : picked, i = roomOf(p);
     const d = { id, role, model, name, room: i, live: [], position: 100, on: false, at: V3(p.x, 1, p.y), watch: watchOnly(role, model) };
@@ -983,8 +1030,8 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     const box = gauge(g); addFlaps(b, `${floor.name}|${id}`); d.flaps = b.flaps; touch(d, g, box);
   }
   boards.forEach(wire);
-  // ---------- розетки: рядом с техникой, телевизором и у тумбочек ----------
-  {
+  // ---------- розетки, которых нет на чертеже: рядом с техникой, телевизором и у тумбочек ----------
+  if (!has3("socket")) {
     const PLUGGED = ["tv", "fridge", "washer", "dryer", "dishwasher", "microwave", "boiler", "speaker", "robot"], set = [];
     const wants = [...devices.filter((d) => PLUGGED.includes(d.model)).map((d) => ({ x: d.at.x, y: d.at.z })), ...floor.items.filter((it) => it.type === "nightstand" || it.type === "sofa" || (!it.entity && PLUGGED.includes(it.type)))];
     const taken = floor.items.filter((it) => furniture.FURNITURE[it.type] && it.type !== "rug" && it.type !== "picture").map((it) => { const l = furniture.sizeLimits(it.type); return footprint(it, (it.w || l.w0) + 0.12, (it.d || l.d0) + 0.2); });
@@ -1100,7 +1147,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   courts.forEach((g) => g.traverse((o) => { if (o.material === ghost) o.userData.court = true; }));
 
   // ---------- потолки (видны изнутри) ----------
-  const ceilMat = mat(0xd8d4cc, 0.95), ceils = polys.map((p) => { const geo = new THREE.ShapeGeometry(shapeOf(p, shafts.filter(within(p)))); geo.rotateX(Math.PI / 2); geo.scale(1, 1, -1); const o = new THREE.Mesh(geo, ceilMat); o.position.y = H * K + 0.02; o.castShadow = true; return o; });
+  const ceilMat = mat(0xd8d4cc, 0.95), ceils = polys.map((p, i) => { const geo = new THREE.ShapeGeometry(shapeOf(p, shafts.filter(within(p)))); geo.rotateX(Math.PI / 2); geo.scale(1, 1, -1); const o = new THREE.Mesh(geo, rooms[i].finish?.ceiling?.c ? mat(rooms[i].finish.ceiling.c, 0.95) : ceilMat); o.position.y = H * K + 0.02; o.castShadow = true; return o; });
   ceils.forEach((o) => { o.geometry.index && o.geometry.setIndex([...o.geometry.index.array].reverse()); o.geometry.computeVertexNormals(); o.visible = false; scene.add(o); });
   marks.visible = false;
 
@@ -1145,7 +1192,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   let part = "night", cloudy = 0, lift = lead ? 0 : 1, inRoom = -1, walking = false, cut = 1;
   const view = kin.view ||= { mode: "all", labels: true, clean: false, low: false, top: false, heat: false, only: "over" }, indoor = () => aside || inRoom >= 0 || walking; // соседний этаж виден только изнутри
   for (const key of Object.keys(view)) if (start[key] !== undefined) view[key] = start[key];
-  function glowOf(room) { return devices.reduce((s, d) => s + (d.lamp && d.on && d.lamp.room === room ? (GLOW[d.lamp.kind] || 0) * d.bright : 0), 0); }
+  function glowOf(room) { return [...devices, ...drafts].reduce((s, d) => s + (d.lamp && d.on && d.lamp.room === room ? (GLOW[d.lamp.kind] || 0) * d.bright : 0), 0); }
   let exposure = 1; const base3 = V3(0, 0, 0);
   const placed = []; // высота каждого источника: пока смотрим сверху и когда зашли внутрь
   const warm = new THREE.Color(0xffc88c), cold = new THREE.Color(0xf2f5ff), tone = new THREE.Color(), base = new THREE.Color();
@@ -1158,7 +1205,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
    */
   function daylight() {
     if (cellar || !windows.some((w) => w.street)) return rooms.map(() => (cellar ? 0 : 1)); // окон на плане ещё нет: гадать не будем
-    const got = rooms.map((r, i) => isBalcony(r) ? 1 : Math.min(1, windows.reduce((s, w) => s + (w.street && w.room === i ? w.w * (w.curtain ? w.curtain.open() : 1) : 0), 0) / clamp(area(r) * 0.06, 0.6, 1.6)));
+    const got = rooms.map((r, i) => isBalcony(r) ? 1 : Math.min(1, windows.reduce((s, w) => s + (w.street && w.room === i ? w.w * passes(w) : 0), 0) / clamp(area(r) * 0.06, 0.6, 1.6)));
     const doors = openings.filter((o) => o.open || o.glass);
     for (const { sides: [a, b] } of doors) { if (airy(a) && b >= 0) got[b] = Math.max(got[b], 0.75); if (airy(b) && a >= 0) got[a] = Math.max(got[a], 0.75); }
     for (let n = 0; n < 3; n++) for (const { sides: [a, b] } of doors) if (a >= 0 && b >= 0) { got[a] = Math.max(got[a], got[b] * 0.38); got[b] = Math.max(got[b], got[a] * 0.38); }
@@ -1187,7 +1234,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     if (town) { scene.fog.color.copy(scene.background); town.paint(part, { cloudy, falls: fallKind, sun: base3.copy(sun.position).sub(sun.target.position), low: scene.background }); }
     let n = 0; const shed = rooms.map(() => new THREE.Color(0, 0, 0)), put = (x, y, z, room, c, v, far, hi = y, h = null, cone = false) => { if (n >= LAMPS) return; placed[n] = [y, hi]; lights.lampPos.value[n].set(x, y + (hi - y) * lift, z, room + 1); lights.lampColor.value[n].set(c.r * v, c.g * v, c.b * v, far); lights.lampAxis.value[n].set(h?.[0] || 0, h?.[1] || 0, h?.[2] || 0, cone ? 1 : 0); n++; };
     const shine = (l, room, v) => { const each = v / l.src.length ** 0.6; for (const q of l.src) put(q.x, q.lo, q.z, room, tone, each, l.far, q.hi, q.h, q.cone); if (room >= 0) shed[room].add(base.copy(tone).multiplyScalar(v)); };
-    for (const d of devices) {
+    for (const d of [...devices, ...drafts]) {
       const l = d.lamp; if (!l) continue; const power = strong(l.room);
       const cool = l.kind === "strip"; tone.copy(d.color || (cool ? cold : warm));
       l.pools.visible = d.on && power > 0.3; if (l.poolMat) { l.poolMat.opacity = 0.3 * d.bright; l.poolMat.color.copy(d.color || base.set(0xffffff)); }
@@ -1203,7 +1250,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     for (const d of devices) if (d.shine && d.on && !d.lost) { tone.set(0x9fc0ff); shine({ src: [d.shine], far: 4.5 }, d.room, POWER.tv * strong(d.room)); }
     // окно светит внутрь небом и уличным фонарём рядом, открытая дверь - светом соседней комнаты
     for (const w of windows) {
-      const open = w.curtain ? w.curtain.open() : 1; if (w.room < 0 || !w.street || open < 0.02) continue;
+      const open = passes(w); if (w.room < 0 || !w.street || open < 0.02) continue;
       const near = devices.reduce((s, d) => s + (d.lamp?.kind === "flood" && d.on && level < 0.55 ? d.bright * clamp(1 - Math.hypot(d.lamp.x - w.yard.x, d.lamp.z - w.yard.y) / 5, 0, 1) : 0), 0);
       tone.set(t.hs).lerp(base.set(t.sc), 0.35).multiplyScalar(level * (1 - cloudy * 0.35)).add(base.copy(warm).multiplyScalar(near * 0.45)); put(w.by.x, 1.1, w.by.y, w.room, tone, open * clamp(w.w, 0.5, 2) * 0.9, 5.5);
     }
@@ -1230,6 +1277,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   function tap(d, held = false) {
     const now = performance.now(); if (now - (d.tapped || -1e9) < 350) return; d.tapped = now; still = now + 5200; // двойной щелчок - одно нажатие
     if (opens(d)) return d.role === "camera" ? api.onCamera(d.id) : api.onDoor();
+    if (d.planned) { if (d.lamp || d.role === "cover") { pretend(d); refreshLight(); } return tell(d.lamp || d.role === "cover" ? `${d.name}: меняется только картинка, в Home Assistant пока не подключено` : eng.sayOf(d.fix), 4000); }
     if (d.watch && d.flaps?.length) return d.flaps.at(-1).toggle();
     peek(d);
     if (d.lost || !can(d)) return tell(`${d.name}: ${d.text || "нет связи"}`); // датчик не включишь, но показания он скажет
@@ -1237,6 +1285,11 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     command(d, !d.on);
   }
   /** Команда уходит в Home Assistant. Не дошла или прибор не ответил - говорим, а не молчим. */
+  /** Вещь из проекта, которой ещё нет в Home Assistant: показываем, как она работает, и помним это на экране. */
+  function pretend(d) {
+    if (d.role === "cover") { d.position = d.position > 50 ? 0 : 100; memory.set(d.key, d.position); } else { d.on = !d.on; memory.set(d.key, d.on); d.live.forEach((f) => f(d.on, d.bright)); }
+    refreshLight();
+  }
   function command(d, on) {
     d.due = performance.now() + 7000;
     const failed = () => { d.due = 0; if (!dead) tell(`${d.name}: команда не прошла, проверьте связь`, 5000); };
@@ -1272,7 +1325,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
       d.color = a.rgb_color && /hs|rgb|xy/.test(a.color_mode || "") ? new THREE.Color().setRGB(...a.rgb_color.map((v) => v / 255), THREE.SRGBColorSpace) : null;
       const kelvin = api.kelvin?.(d.id) ?? (a.color_mode === "color_temp" ? a.color_temp_kelvin : null); if (kelvin) d.color = white(kelvin);
       d.live.forEach((f) => f(d.on, d.bright)); d.text = words(d, s) + (d.id.startsWith("climate.") && d.on && a.temperature != null ? ` · ${targetOf(d)}°` : "") + (api.low?.(d.id) ? ` · ${api.low(d.id)}` : "");
-      d.screen?.(d.lost ? "--" : targetOf(d) != null ? `${Math.round(targetOf(d) * 10) / 10}°` : "", d.lost ? "нет связи" : !d.on ? "выкл." : a.hvac_action === "idle" ? "набрано" : "греет");
+      d.screen?.(d.lost ? "--" : targetOf(d) != null ? `${Math.round(targetOf(d) * 10) / 10}°` : "", d.lost ? "нет связи" : !d.on ? "выкл." : a.hvac_action === "idle" ? "набрано" : { cool: "охлаждает", dry: "сушит", fan_only: "обдув" }[a.hvac_action === "heating" ? "" : s.state] || "греет");
       if (d.role === "cover") hear(d, s.state, wasAt); d.placed = true; if (d.motor) { d.on = d.position > 0; d.open(d.on); }
       if (d.senses && !d.lost && s.state !== "unknown") d.senses.open = d.on ? d.senses.wide : d.senses.wide === true ? false : 0;
     }
@@ -1336,7 +1389,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     let best = c, far = 0; for (let a = 1; a < 12; a++) for (let b = 1; b < 12; b++) { const q = { x: x1 + (x2 - x1) * a / 12, y: y1 + (y2 - y1) * b / 12 }; if (!inside(p, q.x, q.y)) continue; const d = Math.min(nearWall(rooms[i], q).dist, toFlight(q)) - 0.05 * Math.hypot(q.x - c.x, q.y - c.y); if (d > far) { far = d; best = q; } } // комната уголком или с лестницей
     return (centers[i] = best);
   }
-  const showInside = (on) => { ceils.forEach((o) => { o.visible = on; }); marks.visible = on; roomOnly.forEach((o) => { o.visible = on; }); if (joint) self.open3(true); };
+  const showInside = (on) => { ceils.forEach((o) => { o.visible = on; }); marks.visible = on && lift > 0.6; roomOnly.forEach((o) => { o.visible = on; }); if (joint) self.open3(true); };
   function enterRoom(i) {
     if (i < 0 || i === inRoom || compact || walking) return;
     const c = centerOf(i), things = devices.filter((d) => d.room === i && !d.ceiling), look = things.reduce((s, d) => [s[0] + d.at.x - c.x, s[1] + d.at.z - c.y], [0, 0]), small = area(rooms[i]) < 18;
@@ -1353,7 +1406,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     flight = { t: 0, from: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, lift, to: 0, pos: g.p, end: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(g.p, g.t, camera.up)) }; showInside(false); refreshLight(); paintPins();
   }
   function setLift() {
-    const s = cut + (K - cut) * lift; walls.scale.y = s; wells3.forEach((g) => { g.scale.y = 1 + (RISE / 1.55 - 1) * lift; }); lids.position.y = H * s + 0.03; tall.forEach((o) => { o.g.scale.y = o.full * (o.low + (1 - o.low) * lift); }); hung.forEach((o) => { o.visible = s > 0.8; }); tucked.forEach((o) => { o.g.scale.y = Math.min(1, o.fit * s); }); flats.forEach((o) => { o.scale.y = 1 / s; });
+    const s = cut + (K - cut) * lift; walls.scale.y = s; marks.visible = lift > 0.6 && ceils[0]?.visible === true; wells3.forEach((g) => { g.scale.y = 1 + (RISE / 1.55 - 1) * lift; }); lids.position.y = H * s + 0.03; tall.forEach((o) => { o.g.scale.y = o.full * (o.low + (1 - o.low) * lift); }); hung.forEach((o) => { o.visible = s > 0.8; }); tucked.forEach((o) => { o.g.scale.y = Math.min(1, o.fit * s); }); flats.forEach((o) => { o.scale.y = 1 / s; });
     devices.forEach((d) => { if (d.hang) { d.hang.g.position.y = d.hang.y + (d.hang.top - d.hang.y) * lift; d.hang.g.visible = s > 0.8; } }); hangs.forEach((o) => { o.g.position.y = o.y + (o.top - o.y) * lift; o.g.visible = s > 0.8; });
     for (let i = 0; i < lights.lampCount.value && placed[i]; i++) lights.lampPos.value[i].y = placed[i][0] + (placed[i][1] - placed[i][0]) * lift;
   }
@@ -1859,7 +1912,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     scene.traverse((o) => { o.geometry?.dispose(); if (o.isLight) o.dispose?.(); if (o.material && !k.shared(o.material)) o.material.dispose(); }); owned.forEach((m) => m.dispose()); worn.lampCount.value = 0; if (!lead) return; if (canvas.parentNode === host) canvas.remove(); ui.remove(); releaseGpu();
   };
   const timer = setInterval(refresh, 500), observer = new ResizeObserver(resize); observer.observe(host);
-  Object.assign(self, { release, enterRoom, exitRoom, walk: () => startWalk(), set, tell, show, tick, take, draw, loop, floorIndex, stairs, _: { movers, printNow, hit2, tap, scene, camera, renderer, devices, boards, openings, windows, me, gaze, keys, free, walkStep, stairs, under } });
+  Object.assign(self, { release, enterRoom, exitRoom, walk: () => startWalk(), set, tell, show, tick, take, draw, loop, floorIndex, stairs, _: { movers, printNow, hit2, tap, scene, camera, renderer, devices, drafts, pretend, refreshLight, boards, openings, windows, me, gaze, keys, free, walkStep, stairs, under } });
   for (const [key, read] of Object.entries({ scenic: () => scenic, room: () => inRoom, walking: () => walking, only: () => view.only, warmth: () => heat.some((lid) => lid.t != null), motors: () => motors.length + devices.filter((d) => d.role === "cover").length })) Object.defineProperty(self, key, { get: read });
   kin.all.push(self); settled = performance.now() + 2500;
   if (!lead) { if (kin.dead) release(); return self; }
