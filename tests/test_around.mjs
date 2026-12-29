@@ -27,4 +27,8 @@ for (const turn of [0, Math.PI / 2, 2.1]) for (const kind of turn ? ["village"] 
   for (const part of ["dawn", "day", "dusk", "night"]) town.paint(part, { cloudy: 0.5, falls: "snow", sun: new THREE.Vector3(1, 1, 1), low: new THREE.Color(0x9cc4ea) });
   assert.equal(K.U.uSnow.value, kind === "studio" ? 0 : 1, "снег ложится везде, кроме студии"); town.dispose();
 }
+{ // деревья стоят там же, когда к фону вернулись: первый показ не отличается от следующих
+  const fresh = townKit({ THREE, S, lampShader() {} }), print = (kind) => { const town = surround(fresh, { kind, at: { x: 0, y: 0 }, turn: 0, a1: -9, a2: 8, depth: 14, mid: { x: 0, y: -7 }, lawn: new THREE.PlaneGeometry(17, 14).rotateX(-Math.PI / 2) }); let n = 0; town.root.traverse((o) => { if (o.isMesh && !o.material.isShaderMaterial) for (const v of o.geometry.attributes.pivot.array) n = (n * 31 + Math.round(v * 1000)) % 1000003; }); return n; };
+  for (const kind of KINDS) { const first = print(kind); print("city"); assert.equal(print(kind), first, `${kind}: при возврате тот же`); }
+}
 console.log("around ok, тыс. треугольников:", JSON.stringify(heavy));

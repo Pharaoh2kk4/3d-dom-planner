@@ -39,4 +39,23 @@ const res = compare({ floors: [f] }, { linked: [], free }, (_, i) => f.rooms[i].
 assert.equal(r.plan.length, 3, "простую розетку в HA не ждут"); assert.equal(res.total.ha, 3); assert.deepEqual(r.pairs.map((p) => [p.thing.it.name, p.e.id]).sort(), [["Подсветка ниши", "light.2"], ["Споты", "light.1"]]);
 assert.match(linesOf(r).join("\n"), /нет в Home Assistant: .*Шторы[\s\S]*нет на чертеже: .*Датчик движения/); assert.match(report(res), /Только на чертеже: 3/); assert.deepEqual(linesOf(res.rooms[1]), []);
 assert.deepEqual(pairs([], free), []);
+{ const strip = (name) => ({ kind: "fix", it: { type: "strip", name }, title: name }), one = (name) => pairs([strip("Подсветка шкафа")], [e("light.5", name, "light")])[0].sure; assert.equal(one("Подсветка лестницы"), false, "другой вид света сам не свяжется"); assert.equal(one("Подсветка"), true); }
+// прибор удалили из Home Assistant: вещь снова ждёт пару, одиночный значок виден как удалённый; двор сверяется отдельной строкой
+f = flat(); f.fixtures = [{ type: "spots", x: 3, y: 3, name: "Споты", entity: "light.old" }, { type: "sconce", x: -4, y: 2, name: "Фонарь" }]; f.devices = { "sensor.old": { x: 2, y: 2 } };
+const lost = [{ id: "light.old", kind: "fix", key: 0, floor: 0, at: f.fixtures[0], name: "light.old" }, { id: "sensor.old", kind: "device", key: "sensor.old", floor: 0, at: { x: 2, y: 2 }, name: "Датчик" }], yard = { area_id: "y", name: "Двор" };
+const more = compare({ floors: [f] }, { linked: [], lost, free: [{ id: "light.9", name: "Фонарь у ворот", role: "light", area: yard }, { id: "light.8", name: "Гараж", role: "light", area: { area_id: "g", name: "Гараж" } }] }, (_, i) => f.rooms[i].name, (o) => o.area === yard), out = more.rooms.at(-1);
+assert.deepEqual([more.rooms[0].plan[0].lost, more.rooms[0].gone.map((l) => l.id), more.total.plan], ["light.old", ["sensor.old"], 3]);
+assert.deepEqual([out.ri, out.plan.length, out.ha.map((o) => o.id), out.pairs[0].e.id, more.homeless.map((o) => o.id)], [-1, 1, ["light.9"], "light.9", ["light.8"]]);
+assert.match(report(more), /Споты \(прибор удалили\)[\s\S]*остались: Датчик[\s\S]*Двор и вне комнат/);
+// связанное из списка не пропадает; снятое держится, пока его помнит keep; занятый прибор виден
+{
+  const { keyOf, fits } = await import("../custom_components/bms_tablet/panel/plan-check.js");
+  const f = flat(); f.fixtures = [{ type: "spots", x: 3, y: 3, name: "Споты", entity: "light.1" }, { type: "cassette", x: 2, y: 2, name: "Кондиционер" }, { type: "socket", x: 1.1, y: 2 }]; f.items[0].motor = "cover.1"; f.items.push({ type: "fridge", x: 6, y: 2, entity: "switch.1" });
+  const row = (id, kind, key, at, role) => ({ id, kind, key, floor: 0, at, name: id, role, area }), linked = [row("light.1", "fix", 0, f.fixtures[0], "light"), row("cover.1", "item", 0, f.items[0], "cover"), row("switch.1", "item", 2, f.items[2], "other")];
+  const run = (keep) => compare({ floors: [f] }, { linked, free: [e("climate.1", "Кондиционер", "ac")] }, (_, i) => f.rooms[i].name, undefined, keep), all = (r) => r.rooms.flatMap((x) => x.things), one = run();
+  assert.deepEqual(all(one).map((t) => [t.title, t.id]).sort(), [["Дверь: мотор", "cover.1"], ["Кондиционер", null], ["Споты", "light.1"], ["Холодильник", "switch.1"]]);
+  assert.equal(one.total.plan, 1); assert.equal(one.busy.get("light.1").title, "Споты"); assert.equal(one.all.length, 4);
+  const fridge = all(one).find((t) => t.it.type === "fridge"); assert.ok(fits(fridge, { id: "switch.9", role: "other" })); assert.ok(!fits(fridge, { id: "light.9", role: "light" })); assert.ok(!fits(all(one).find((t) => t.title === "Споты"), { id: "switch.9", role: "other" }));
+  delete f.items[2].entity; assert.equal(all(run()).length, 3); assert.equal(all(run(new Set([keyOf(fridge)]))).length, 4, "связь сняли, а строка осталась");
+}
 console.log("ok fixtures");

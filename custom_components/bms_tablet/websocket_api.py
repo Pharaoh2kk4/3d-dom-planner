@@ -10,6 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
+from .copies import get_copies
 from .const import DEVICE_ROLES, DOMAIN, HOME_ID, SENSOR_ENTITY_ID
 from .icon_catalog import ICONS
 from . import intercom_ws
@@ -253,7 +254,10 @@ def ws_preview(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 )
 @websocket_api.async_response
 async def ws_update_home(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    was = get_store(hass).home().get("plan") if "plan" in msg["patch"] else None
     if await _write(connection, msg, get_store(hass).async_update_home(msg["patch"], msg["merge"])):
+        if was and was != msg["patch"]["plan"]:
+            await get_copies(hass).keep(was, "Перед сохранением")
         connection.send_result(msg["id"], _payload(hass))
 
 

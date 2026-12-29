@@ -58,7 +58,8 @@ async def _send(hass: HomeAssistant, name: str | None) -> web.StreamResponse:
     path = photo_dir(hass) / name
     if not await hass.async_add_executor_job(path.is_file):
         raise web.HTTPNotFound()
-    return web.FileResponse(path, headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+    # Браузер снимок себе не оставляет: удалили фото, и его больше нигде нет.
+    return web.FileResponse(path, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 class PhotoView(HomeAssistantView):

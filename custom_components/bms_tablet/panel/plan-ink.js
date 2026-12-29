@@ -196,7 +196,7 @@ export function draw(s) {
   }
   for (const [id, p] of Object.entries(f.devices)) {
     const e = s.entity(id), on = chosen("device", id), x = p.x * M, y = p.y * M, r = M >= 40 ? 12 : 9;
-    const icon = iconFor(modelOf(p, e.name, e.role), e.role, id).replace("<svg ", `<svg x="${x - r * 0.66}" y="${y - r * 0.66}" width="${r * 1.32}" height="${r * 1.32}" pointer-events="none" style="color:#14171c" `);
+    const icon = iconFor(modelOf(p, e.name, e.role), e.role, id, e.name).replace("<svg ", `<svg x="${x - r * 0.66}" y="${y - r * 0.66}" width="${r * 1.32}" height="${r * 1.32}" pointer-events="none" style="color:#14171c" `);
     const box = standing(e.name, e.role, p); // сколько места занимает на полу
     out.push(`<g data-kind="device" data-id="${esc(id)}">${box ? `<rect x="${n1(-box.w / 2)}" y="${n1(-box.d / 2)}" width="${n1(box.w)}" height="${n1(box.d)}" rx="3" transform="translate(${n1(p.x)} ${n1(p.y)}) rotate(${p.rot || 0})" fill="${on ? ACCENT : "#7fc4b0"}" fill-opacity=".22" stroke="${on ? ACCENT : "#7fc4b0"}" stroke-width="1.2"/>` : ""}<circle cx="${x}" cy="${y}" r="${r}" fill="${on ? ACCENT : e.lost ? "#e06666" : e.role === "light" ? "#e0c79c" : e.role === "remote" ? "#aab1bc" : "#7fc4b0"}" stroke="${CARD}" stroke-width="1.5"/>${icon}${e.lost ? `<circle cx="${x}" cy="${y}" r="${r + 4}" fill="none" stroke="#e06666" stroke-width="2" stroke-dasharray="4 3"/>` : ""}<title>${esc(e.name)}${e.lost ? ": нет в Home Assistant" : ""}</title></g>`);
     taken.push({ x, y, w: r * 2, h: r * 2, hard: true });

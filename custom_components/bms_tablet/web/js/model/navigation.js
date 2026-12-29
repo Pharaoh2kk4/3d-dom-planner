@@ -265,7 +265,7 @@ export function isCurtain(cover) {
   if (cover.deviceClass != null) return ['curtain', 'blind', 'shade', 'shutter'].includes(cover.deviceClass);
   const text = (cover.name + ' ' + cover.id).toLowerCase();
   if (['ворот', 'gate', 'гараж', 'garage', 'окно', 'окна', 'window', 'двер', 'door'].some((w) => text.includes(w))) return false;
-  return ['штор', 'тюль', 'портьер', 'ролет', 'жалюзи', 'блэкаут', 'curtain', 'tulle', 'blind', 'shade', 'shutter', 'roller'].some((w) => text.includes(w));
+  return ['штор', 'тюль', 'портьер', 'ролет', 'рольстав', 'рулон', 'жалюзи', 'блэкаут', 'curtain', 'tulle', 'blind', 'shade', 'shutter', 'roller'].some((w) => text.includes(w));
 }
 
 export const isGateCover = (cover) =>

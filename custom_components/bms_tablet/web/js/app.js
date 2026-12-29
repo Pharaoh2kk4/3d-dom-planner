@@ -16,7 +16,7 @@ import { stepTarget, snapSpeed, alarmsOf } from './model/devices.js';
 import { houseHealth, healthTitle } from './model/health.js';
 import { kelvinAt } from './model/tuning.js';
 import { h, icon, morph } from './ui/dom.js';
-import { press } from './ui/components.js';
+import { press, lampsFromPlan } from './ui/components.js';
 import { renderPage, pageGrid, sectionBar, alarmBar } from './ui/pages.js';
 import { isoDay, saver } from './ui/extra.js';
 import { weatherIcon } from './ui/icons-extra.js';
@@ -42,22 +42,15 @@ const root = document.getElementById('app');
 const states = new Map();
 // «Отопление» по вкладке «Отопление» из панелей Home Assistant; пусто — раздел собирается сам.
 let heatingSpec = [];
-const ui = { pendingTarget: {}, rememberedMode: {}, drag: {}, gateCooling: {}, menu: false, youtube: readYouTube(), heatWanted: {}, climateOpen: {},
+const ui = { pendingTarget: {}, rememberedMode: {}, drag: {}, gateCooling: {}, menu: false, heatWanted: {}, climateOpen: {},
   music: readFlag('bms-show-music'), heating: readFlag('bms-show-heating') };
 
-// Кнопка YouTube на главной: включают и выключают в меню ☰, помнит каждое устройство своё.
-function readYouTube() {
-  try { return localStorage.getItem('bms-show-youtube') !== '0'; } catch { return true; }
-}
-// «Музыка» и «Отопление» на главной — так же, как YouTube: меню ☰, своё на каждом устройстве.
+// «Музыка» и «Отопление» на главной: меню по удержанию логотипа, своё на каждом устройстве.
 function readFlag(key) {
   try { return localStorage.getItem(key) !== '0'; } catch { return true; }
 }
 function saveFlag(key, on) {
   try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* без памяти */ }
-}
-function saveYouTube(on) {
-  try { localStorage.setItem('bms-show-youtube', on ? '1' : '0'); } catch { /* без памяти */ }
 }
 let house = { rooms: [], settings: {}, weather: null, configured: false };
 let speakers = [];
@@ -95,8 +88,6 @@ const home3d = createHome3D({
   ringing: () => doorCall(house.settings?.door, states).state === 'ringing',
   onDoor: () => showDoor(),
   onCamera: (id) => { if (house.settings?.door?.camera === id) showDoor(); else { freeMouse(); openCamera(id); } },
-  health: () => { const now = health(); return { level: now.level, title: healthTitle(now), count: now.items.length, open: Boolean(ui.health) }; },
-  onHealth: () => uiCommand({ ui: 'health' }),
   // Кнопка «Управление» в комнате: панель сбоку, только поверх 3D на весь экран.
   onRoom: (areaId) => {
     const room = roomPages(rooms()).find((r) => r.id === areaId) ?? rooms().find((r) => r.id === areaId);
@@ -139,9 +130,10 @@ function drawer(list, ctx) {
       press('action', { act: { ui: 'side-close' }, label: 'Закрыть' }, h('span', 'Закрыть'))),
     renderPage(path, list, selected, { ...ctx, side: true, grid: pageGrid(368), title: pageOf(selected[0]) }));
 }
-/** План рисуют в Home Assistant; планшет только читает его. */
+/** План рисуют в Home Assistant; планшет только читает его. Пока ответа нет, место под дом держим. */
+let planKnown = false;
 function loadPlan() {
-  conn?.sendMessage({ type: 'bms_tablet/plan' }).then((r) => { home3d.setPlan(r?.plan ?? null); render(); }).catch(() => {});
+  conn?.sendMessage({ type: 'bms_tablet/plan' }).then((r) => { home3d.setPlan(r?.plan ?? null); lampsFromPlan(r?.plan); }).catch(() => {}).then(() => { planKnown = true; render(); });
 }
 
 // ------------------------------------------------------------------ маршрут
@@ -289,16 +281,15 @@ function header(title) {
     if (!grid().phone) parts.push(press('btn-icon', { act: { ui: 'back' }, label: 'Назад' }, icon('premium_back')));
     parts.push(h('div.title', title));
   } else {
-    // С 3D-домом кнопки настроек в шапке нет: меню открывает удержание логотипа.
+    // Кнопки настроек в шапке нет: меню открывает удержание логотипа.
     const logo = h('img.wordmark', { src: 'img/bms_wordmark.png', alt: 'BMS Smart Home' });
-    parts.push(home3d.available ? press('logo', { act: { ui: 'menu' }, hold: true, label: 'BMS: удерживайте, чтобы открыть меню' }, logo) : logo, h('div.grow'));
+    parts.push(press('logo', { act: { ui: 'menu' }, hold: true, label: 'BMS: удерживайте, чтобы открыть меню' }, logo), h('div.grow'));
     const w = house.weather;
     if (w) parts.push(h('div.weather', icon(weatherIcon(w.condition, isNight())), `${w.ru ? w.ru[0].toUpperCase() + w.ru.slice(1) : 'Погода'} · ${w.temperature != null ? Math.trunc(w.temperature) + '°' : '—'}`));
   }
   if (loaded && house.configured) { const now = health(); if (home || (now.level !== 'ok' && !grid().phone)) parts.push(healthBadge(now, Boolean(ui.health))); }
   parts.push(h('div.clock', clock));
-  if (intercom && (home3d.available || intercom.state.peers.length || intercom.state.unseen)) parts.push(press('btn-icon', { act: { ui: 'intercom-open' }, label: intercom.state.unseen ? `Интерком, пропущено: ${intercom.state.unseen}` : 'Интерком' }, icon('ic_phone'), intercom.state.unseen ? h('span.ic-badge', String(intercom.state.unseen)) : null));
-  if (!home3d.available) parts.push(press('btn-icon', { act: { ui: 'menu' }, label: 'Настройки', on: ui.menu }, icon('ic_settings')));
+  if (intercom) parts.push(press('btn-icon', { act: { ui: 'intercom-open' }, label: intercom.state.unseen ? `Интерком, пропущено: ${intercom.state.unseen}` : 'Интерком' }, icon('ic_phone'), intercom.state.unseen ? h('span.ic-badge', String(intercom.state.unseen)) : null));
   return [
     h('header.header', { 'data-key': 'header' }, parts),
     live || !loaded || !bannerDue() ? null : h('div.conn-bar', { class: status === 'connecting' ? '' : 'error', 'data-key': 'conn' },
@@ -330,8 +321,6 @@ function bannerDue() {
 function menu() {
   if (!ui.menu) return null;
   return h('div.menu', { 'data-key': 'menu' },
-    home3d.available ? null : press('action', { act: { ui: 'youtube-toggle' }, on: ui.youtube, label: 'Кнопка YouTube' }, icon('ic_play'),
-      h('span', `Кнопка YouTube: ${ui.youtube ? 'вкл.' : 'выкл.'}`)),
     press('action', { act: { ui: 'flag-toggle', flag: 'music' }, on: ui.music, label: 'Кнопка «Музыка»' }, icon('ic_music'),
       h('span', `Кнопка «Музыка»: ${ui.music ? 'вкл.' : 'выкл.'}`)),
     press('action', { act: { ui: 'flag-toggle', flag: 'heating' }, on: ui.heating, label: 'Кнопка «Отопление»' }, icon('ic_radiator'),
@@ -366,17 +355,17 @@ function draw(scrollTop) {
   const selected = selectedRooms(list, route);
   const title = pageTitle(route, selected, house.settings?.homeName);
   const g = grid();
-  const ctx = { ui, grid: g, live: status === 'connected', title, weather: house.weather, speakers, youtube: ui.youtube, showMusic: ui.music, showHeating: ui.heating, has3d: home3d.available, in3d: home3d.has, data, device: deviceKind(), clock, settings: house.settings, intercom: intercom ? intercom.state : null,
+  const ctx = { ui, grid: g, live: status === 'connected', title, weather: house.weather, speakers, showMusic: ui.music, showHeating: ui.heating, heatingTab: heatingSpec.length > 0, house3d: home3d.available || !planKnown, in3d: home3d.has, data, device: deviceKind(), clock, settings: house.settings, intercom: intercom ? intercom.state : null,
     heating: route === 'Отопление' && heatingSpec.length ? resolveHeating(heatingSpec, states) : [] };
   let body;
   if (!loaded) body = [h('div.splash', h('div', h('img', { src: 'img/bms_wordmark.png', alt: 'BMS' }), status === 'auth_failed' ? 'Не удалось войти в Home Assistant' : 'Подключение к дому…'))];
   else if (!house.configured) body = [h('div.empty', 'Интеграция «3D Dom Planner» не настроена в Home Assistant.')];
   else body = renderPage(route, list, selected, ctx);
   const bg = route.startsWith('room:') ? (selected[0]?.background?.imageUrl ? selected[0].background : house.settings?.background) : house.settings?.background;
-  const bar = ctx.has3d && loaded && house.configured && ctx.device !== 'tablet' ? sectionBar({ ...ctx, rooms: list }, route) : null;
+  const bar = loaded && house.configured && ctx.device !== 'tablet' ? sectionBar({ ...ctx, rooms: list }, route) : null;
   const trouble = alarms();
   const door = house.settings?.door; const call = doorCall(door, states); const ringing = rings(call);
-  const tree = h('div', { id: 'app', class: [ui.max3d && route === 'home' && 'max3d', ctx.has3d && 'has3d ' + ctx.device].filter(Boolean).join(' ') },
+  const tree = h('div', { id: 'app', class: [ui.max3d && route === 'home' && 'max3d', 'has3d ' + ctx.device].filter(Boolean).join(' ') },
     bg ? backdrop(bg) : null,
     header(title),
     alarmBar(trouble, home3d.has),
@@ -391,7 +380,7 @@ function draw(scrollTop) {
     intercomOverlay(intercom, ui.intercomOpen));
   morph(root, tree);
   home3d.attach(root.querySelector('.home3d-slot'));
-  restoreHold();
+  restoreHold(); moreRooms();
   if (scrollTop) root.querySelector('.page')?.scrollTo(0, 0);
 }
 
@@ -413,15 +402,38 @@ root.addEventListener('click', (event) => {
     ui.menu = false;
     if (!el) { render(); return; }
   }
-  if (ui.health && !event.target.closest('.health-box') && !el?.classList.contains('health') && el?.dataset.hud !== 'health') { ui.health = false; render(); }
+  if (ui.health && !event.target.closest('.health-box') && !el?.classList.contains('health')) { ui.health = false; render(); }
   if (!el || el.disabled || el.hasAttribute('data-hold')) return;
   if (el.dataset.nav) { go(el.dataset.nav); return; }
   const act = JSON.parse(el.dataset.act);
+  if (doubled(act)) return;
   if (act.ui) return uiCommand(act);
   if (act.music) return sendMusic(act.music);
   ui.menu = false;
   dispatch(act);
 });
+
+/** Двойное касание «вкл/выкл» - одно нажатие: иначе лампа зажглась бы и тут же погасла. Кнопок «−» и «+» это не касается. */
+let flipped = { key: '', at: 0 };
+function doubled(act) {
+  const list = act.batch ?? [act];
+  if (!list.length || !list.every((a) => typeof a.on === 'boolean')) return false;
+  const key = list.map((a) => a.id ?? a.ui).join(), now = performance.now(), twice = key === flipped.key && now - flipped.at < 350;
+  if (!twice) flipped = { key, at: now };
+  return twice;
+}
+
+/** Комнат больше, чем влезло: внизу списка видно, сколько ещё. */
+function moreRooms() {
+  const list = root.querySelector('.dash-rooms'), more = root.querySelector('.rooms-more');
+  if (!list || !more) return;
+  const edge = list.getBoundingClientRect().bottom, scrolls = list.scrollHeight > list.clientHeight + 4 && getComputedStyle(list).overflowY === 'auto';
+  const n = scrolls ? [...list.children].filter((c) => { const b = c.getBoundingClientRect(); return b.top + b.height / 2 > edge; }).length : 0;
+  more.hidden = !n; if (n) more.textContent = `ещё ${n} ↓`;
+}
+root.addEventListener('scroll', (e) => { if (e.target.classList?.contains('dash-rooms')) moreRooms(); }, true);
+window.addEventListener('resize', () => requestAnimationFrame(moreRooms));
+root.addEventListener('click', (e) => { if (e.target.closest('.rooms-more')) { const l = root.querySelector('.dash-rooms'); l.scrollBy({ top: l.clientHeight * 0.8, behavior: 'smooth' }); } });
 
 function uiCommand(act) {
   switch (act.ui) {
@@ -438,7 +450,7 @@ function uiCommand(act) {
     case 'door-close': ui.door = false; ui.doorOpened = false; ui.doorHushed = doorCall(house.settings?.door, states).since ?? 'сейчас'; return render();
     case 'door-press': return pressDoor(act.key);
     case 'hush': alarmsOf(rooms()).forEach((a) => hushed.add(a.id)); return render();
-    case 'see3d': home3d.open(act.id); go('home'); ui.max3d = true; return render();
+    case 'see3d': home3d.open(act.id, act.device); go('home'); ui.max3d = true; return render();
     case 'report': ui.report = act.tab; if (route !== act.page && act.page) return go(act.page); return render();
     case 'energy': ui.energy = { mode: act.mode, back: act.back ?? 0, pick: act.pick ?? null }; return render();
     case 'day': ui.day = act.day; return render();
@@ -457,9 +469,7 @@ function uiCommand(act) {
     }
     case 'camera-open': openCamera(act.id); return undefined;
     case 'camera-close': ui.camera = null; return render();
-    case 'youtube-toggle': ui.youtube = !ui.youtube; saveYouTube(ui.youtube); return render();
     case 'flag-toggle': ui[act.flag] = !ui[act.flag]; saveFlag(`bms-show-${act.flag}`, ui[act.flag]); return render();
-    case 'youtube': window.open('https://www.youtube.com/', '_blank', 'noopener'); return undefined;
     case 'intercom-open': ui.menu = false; ui.intercomOpen = true; intercom?.markSeen(); return render();
     case 'intercom-clear-history': intercom?.clearHistory(); return undefined;
     case 'intercom-close': ui.intercomOpen = false; return render();

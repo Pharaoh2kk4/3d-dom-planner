@@ -3,7 +3,7 @@
 
 import { h, icon } from './dom.js';
 import {
-  press, sectionTitle, emptySection, grid, fullCell, bulkPair, navTile, actionButton, holdButton, lamp, lightIcon, configured,
+  press, sectionTitle, emptySection, grid, fullCell, bulkPair, navTile, actionButton, holdButton, equipmentIcon, configured, lightIcon, litIcon,
 } from './components.js';
 import { zoneGroup, floorHeatingCard, irrigationCard, equipmentCard, fanGroup, climateCard, climateGroupCard, coverCard, coverGroupCard } from './controls.js';
 import { roomCard } from './photos.js';
@@ -13,7 +13,7 @@ import { SCENES, hasScenes, scenesPage } from './scenes.js';
 import { DEVICES, REPORT, CALENDAR, MORE, devicesPage, reportPage, calendarPage, morePage, sensorsCard } from './extra.js';
 import { GUARD, alarmsOf, openingsOf } from '../model/devices.js';
 import { CAMERAS, hasCameras } from '../model/cameras.js';
-import { zoneLabel, roomPages, pageKey, pageOf, isCurtain, buildings, buildingOf, MAIN_BUILDING, floorCards, zoneOf, zoneTitle, coverGroups, isHallRoom } from '../model/navigation.js';
+import { roomPages, pageKey, pageOf, isCurtain, floorCards, coverGroups, isHallRoom, isFloorHeatingRelay } from '../model/navigation.js';
 import { availableModes, hasSpeed } from '../model/devices.js';
 import { formatTemp, gatesLabel, plural, pageModel, roomAir } from '../model/summary.js';
 import { climatesOn, climatesOff, relaysSet, lightsSet, curtainsCommand } from '../model/actions.js';
@@ -43,12 +43,12 @@ export function renderPage(route, rooms, selected, ctx) {
   const model = pageModel(rooms, selected);
   const g = ctx.grid;
   if (!rooms.length) return [h('div.empty', 'В доме пока нет устройств. Их добавляют в Home Assistant: «3D Dom Planner».')];
-  if (route === 'home') return ctx.has3d ? dashboardPage(model, { ...ctx, rooms }) : homePage(model, { ...ctx, rooms });
+  if (route === 'home') return dashboardPage(model, { ...ctx, rooms });
   if (route === DEVICES) return devicesPage(rooms, g, ctx);
   if (route === REPORT) return reportPage(rooms, g, ctx);
   if (route === CALENDAR) return calendarPage(ctx);
   if (route === SCENES) return hasScenes(ctx.settings) ? scenesPage(rooms, g, ctx) : [emptySection()];
-  if (route === MORE) return morePage(dashSections({ ...ctx, rooms }).filter((s) => !PHONE_BAR.includes(s)), SECTION_ICON);
+  if (route === MORE) return morePage(phoneSections({ ...ctx, rooms }).more, SECTION_ICON);
   const title = ctx.title;
   if (route.startsWith('zone:') && !['Терраса', 'Двор', 'Бассейн'].includes(title)) return floorPage(selected, title, ctx);
   // Группа комнат — та же страница этажа, карточки её комнат.
@@ -63,44 +63,34 @@ export function renderPage(route, rooms, selected, ctx) {
   return roomPage(model, selected, g, ctx);
 }
 
-function homePage(model, ctx) {
-  const s = model.summary;
-  const stats = [];
-  const on = s.lightsOn;
-  stats.push(stat('Свет в доме', 'ic_light', on > 0 ? String(on) : 'Выкл.',
-    on > 0 ? plural(on, 'лампа горит', 'лампы горят', 'ламп горят') : 'свет', 'Свет'));
-  if (s.airTemp != null) stats.push(stat('Температура в доме', 'ic_thermo', formatTemp(s.airTemp) + '°', 'в доме', 'Климат'));
-  if (s.gates > 0 && s.gateZone) stats.push(stat('Ворота', 'premium_gate', gatesLabel(s.gates, s.gatesOpen), 'ворота', 'zone:' + s.gateZone));
-  const zoneCols = !ctx.grid.phone && ctx.grid.columns >= 3 ? 2 : 1;
-  const sections = homeSections({ music: ctx.showMusic !== false && !!ctx.speakers?.length, youtube: !!ctx.youtube, cameras: hasCameras(ctx.rooms ?? []), heating: ctx.showHeating !== false });
-  const sectionCols = ctx.grid.phone ? ctx.grid.navColumnsFor(sections.length) : (ctx.grid.columns >= 3 ? Math.min(sections.length, 6) : (sections.length <= 4 ? sections.length : 3));
-  return [
-    h('div.stats', { 'data-key': 'stats' }, stats),
-    // Дом в одну зону (квартира, один этаж) — комнаты сразу на главной, без строки «1 этаж».
-    // Несколько зданий (дача: главный и гостевой дом) — по разделу на здание.
-    ...(model.zoneList.length === 1
-      ? floorPage(ctx.rooms.filter((r) => zoneOf(r) === model.zoneList[0].zone), zoneTitle(model.zoneList[0].zone), ctx)
-      : houseSections(ctx.rooms, model.zoneList, zoneCols)),
-    sectionTitle('Управление'),
-    // Стрелка — только на широкой плитке: в портрете без неё «Отопление» не рвётся.
-    grid(sectionCols, sections.map((label) => (label === YOUTUBE
-      // YouTube — не страница дома: открывается приложение YouTube (на iPad — по ссылке).
-      ? press('nav-tile', { act: { ui: 'youtube' }, card: true, label, key: 'nav:' + label }, icon('ic_play'), h('span.label', label), roomy(ctx.grid) ? icon('premium_next', 'next') : null)
-      : navTile(label, SECTION_ICON[label], label, 'nav:' + label, roomy(ctx.grid)))), 'sections'),
-  ];
+/** Есть ли в доме что показать в разделе. Пустых разделов на экране нет: появится прибор, появится и раздел. */
+function filled(ctx) {
+  const rooms = ctx.rooms ?? [];
+  const warm = (r) => r.climates.some((d) => d.kind !== 'AC');
+  const has = {
+    'Свет': () => rooms.some((r) => r.lights.length),
+    'Климат': () => rooms.some((r) => r.climates.length || r.toggles.some((d) => d.kind === 'FAN' || isFloorHeatingRelay(d))),
+    [DEVICES]: () => rooms.some((r) => r.climates.some((d) => d.kind === 'AC') || r.toggles.some((d) => d.kind !== 'IRRIGATION')),
+    'Отопление': () => ctx.heatingTab || rooms.some((r) => warm(r) || r.toggles.some(isFloorHeatingRelay)),
+    'Шторы': () => rooms.some((r) => r.covers.some(isCurtain)),
+  };
+  return (section) => !has[section] || has[section]();
 }
 
-export const YOUTUBE = 'YouTube';
-
-/** Разделы главной с 3D-домом. На телефоне внизу первые три, остальное за «Ещё». */
-const PHONE_BAR = ['Свет', 'Климат', DEVICES];
+/** Телефон: внизу первые три раздела, остальное за «Ещё». */
+function phoneSections(ctx) {
+  const all = dashSections(ctx);
+  return all.length <= 4 ? { bar: all, more: [] } : { bar: all.slice(0, 3), more: all.slice(3) };
+}
+/** Разделы главной с 3D-домом. */
 function dashSections(ctx) {
   return ['Свет', 'Климат', DEVICES, REPORT, ...(ctx.showHeating !== false ? ['Отопление'] : []), 'Шторы', ...(hasScenes(ctx.settings) ? [SCENES] : []), CALENDAR,
-    ...(ctx.showMusic !== false && ctx.speakers?.length ? [MUSIC] : []), ...(hasCameras(ctx.rooms) ? [CAMERAS] : [])];
+    ...(ctx.showMusic !== false && ctx.speakers?.length ? [MUSIC] : []), ...(hasCameras(ctx.rooms) ? [CAMERAS] : [])].filter(filled(ctx));
 }
 /** Разделы кнопками: внизу главной, на ноутбуке слева на всех страницах, на телефоне снизу. */
 export function sectionBar(ctx, route) {
-  const list = ctx.device === 'phone' ? ['home', ...PHONE_BAR, MORE] : ctx.device === 'laptop' ? ['home', ...dashSections(ctx)] : dashSections(ctx);
+  const phone = ctx.device === 'phone' ? phoneSections(ctx) : null;
+  const list = phone ? ['home', ...phone.bar, ...(phone.more.length ? [MORE] : [])] : ctx.device === 'laptop' ? ['home', ...dashSections(ctx)] : dashSections(ctx);
   const open = route === 'home' || list.includes(route) ? route : route.startsWith('room:') || route.startsWith('zone:') ? 'home' : MORE;
   return h('nav.dash-nav', { 'data-key': 'nav', 'aria-label': 'Разделы' }, list.map((s) => {
     const tile = navTile(s === 'home' ? 'Дом' : s, s === 'home' ? 'premium_home' : SECTION_ICON[s], s, 'nav:' + s, false);
@@ -110,8 +100,8 @@ export function sectionBar(ctx, route) {
 }
 
 /**
- * Главная, когда в Home Assistant нарисован план: цифры, 3D-дом, комнаты и
- * разделы на одном экране. Всё, что было на обычной главной, остаётся.
+ * Главная: цифры, 3D-дом, комнаты и разделы на одном экране. Пока чертежа нет,
+ * на месте дома просторнее стоят комнаты.
  */
 function dashboardPage(model, ctx) {
   const s = model.summary;
@@ -124,37 +114,81 @@ function dashboardPage(model, ctx) {
   const water = leaks.length ? (wet ? 'протечка!' : 'сухо') : null;
   const energy = ctx.data?.energy(); const used = energy?.today > 0 ? ` · ${energy.today.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}\u00a0кВт·ч` : '';
   const stats = [
-    stat('Свет в доме', 'ic_light', s.lightsOn > 0 ? String(s.lightsOn) : 'Выкл.',
-      s.lightsOn > 0 ? plural(s.lightsOn, 'лампа горит', 'лампы горят', 'ламп горят') : 'свет', 'Свет'),
+    ctx.rooms.some((r) => r.lights.length) ? stat('Свет в доме', 'ic_light', s.lightsOn > 0 ? String(s.lightsOn) : 'Выкл.',
+      s.lightsOn > 0 ? plural(s.lightsOn, 'лампа горит', 'лампы горят', 'ламп горят') : 'свет', 'Свет') : null,
     s.airTemp != null ? stat('Температура в доме', 'ic_thermo', formatTemp(s.airTemp) + '°', damp.length ? `в доме · ${Math.round(damp.reduce((a, b) => a + b, 0) / damp.length)}% влажн.` : 'в доме', 'Климат') : null,
     busy.length ? stat('Приборы', 'ic_power', working ? String(working) : 'Выкл.', working ? (used ? plural(working, 'прибор', 'прибора', 'приборов') : plural(working, 'прибор работает', 'прибора работают', 'приборов работают')) + used : 'приборы' + used, DEVICES) : null,
-    doors.length || leaks.length ? stat('Двери, окна и датчики', doors.length ? 'ic_lock_open' : 'drop', doors.length ? (opened ? String(opened) : 'Закрыто') : wet ? 'Вода!' : 'Сухо',
+    doors.length || leaks.length ? stat('Двери, окна и датчики', doors.length ? (opened ? 'ic_lock_open' : 'ic_lock') : 'drop', doors.length ? (opened ? String(opened) : 'Закрыто') : wet ? 'Вода!' : 'Сухо',
       doors.length ? ['двери и окна', water].filter(Boolean).join(' · ') : 'датчики воды', { ui: 'report', tab: 'sensors', page: REPORT }) : null,
     s.gates > 0 && s.gateZone ? stat('Ворота', 'premium_gate', gatesLabel(s.gates, s.gatesOpen), 'ворота', 'zone:' + s.gateZone) : null,
     all.length ? holdButton('Всё', { iconName: 'ic_power', label: 'Выключить весь свет', act: { batch: lightsSet(all, false) }, key: 'all-off' }) : null,
   ].filter(Boolean);
-  return [h('div.dash', { 'data-key': 'dash' },
-    h('div.dash-stats', { 'data-key': 'stats' }, stats),
-    h('div.dash-house', { 'data-key': 'house' },
+  return [h('div.dash', { 'data-key': 'dash', class: [!stats.length && 'plain', !ctx.house3d && 'no-house'].filter(Boolean).join(' ') },
+    stats.length ? h('div.dash-stats', { 'data-key': 'stats' }, stats) : null,
+    !ctx.house3d ? null : h('div.dash-house', { 'data-key': 'house' },
       h('div.home3d-slot', { 'data-live': true }),
       press('action.dash-full', { act: { ui: 'max3d' }, label: 'На весь экран' }, h('span', 'На весь экран'))),
-    h('div.dash-rooms', { 'data-key': 'rooms' }, roomPages(ctx.rooms).map((room) => dashRoom(room, ctx))),
+    h('div.dash-side', { 'data-key': 'side' }, h('div.dash-rooms', { 'data-key': 'rooms' }, roomPages(ctx.rooms).map((room) => dashRoom(room, ctx))),
+      h('button.rooms-more', { type: 'button', hidden: true, 'data-live': true })), // сколько комнат ниже края: app.js
     ctx.device === 'tablet' ? sectionBar(ctx, 'home') : null)];
 }
 
 /** Вода или дым: полоса поверх любой страницы, пока датчик не успокоится или её не скроют. */
 export function alarmBar(alarms, in3d) {
   if (!alarms.length) return null;
-  const { room, kind } = alarms[0];
+  const { room, kind, id } = alarms[0];
   return h('div.alarm-bar', { 'data-key': 'alarm', role: 'alert' }, icon(kind === 'leak' ? 'drop' : 'smoke'),
     h('div.alarm-text', h('b', GUARD[kind].alarm), h('span', [...new Set(alarms.map((a) => a.room.name))].join(', '))),
-    press('action', in3d(room.id) ? { act: { ui: 'see3d', id: room.id }, label: 'Показать' } : { nav: 'room:' + pageKey(room), label: 'Показать' }, h('span', 'Показать')),
+    press('action', in3d(room.id) ? { act: { ui: 'see3d', id: room.id, device: id }, label: 'Показать' } : { nav: 'room:' + pageKey(room), label: 'Показать' }, h('span', 'Показать')),
     press('action', { act: { ui: 'hush' }, label: 'Скрыть предупреждение' }, h('span', 'Скрыть')));
 }
 
-/** Сколько ламп помещается в плитку комнаты; остальные внутри комнаты. */
-const ROOM_LAMPS = 3;
-/** Плитка комнаты: лампы кнопками, нажатие мимо них открывает комнату со всем остальным. */
+/**
+ * Всё, что есть в комнате кроме света, маленькими значками: золотой - работает или открыто, серый - нет.
+ * Одинаковые приборы одним значком, а у каждой лампы значок свой (roomLamps). Это только показ: включают их в комнате, случайно не заденешь.
+ */
+const COOL_ICON = { AC: 'ic_ac', FLOOR: 'ic_floor', RADIATOR: 'ic_radiator', CONVECTOR: 'ic_convector' };
+const COOL_NAME = { AC: 'кондиционер', FLOOR: 'тёплый пол', RADIATOR: 'радиатор', CONVECTOR: 'конвектор' };
+function roomBits(room) {
+  const seen = new Map();
+  const put = (iconName, name, d, on) => {
+    const b = seen.get(iconName) ?? { iconName, name, on: false, live: false };
+    b.on ||= d.available && on; b.live ||= d.available; seen.set(iconName, b);
+  };
+  room.climates.forEach((d) => put(COOL_ICON[d.kind], COOL_NAME[d.kind], d, d.mode !== 'off'));
+  room.toggles.filter(isFloorHeatingRelay).forEach((d) => put('ic_floor', 'тёплый пол', d, d.isOn));
+  const open = (d) => (d.position != null ? d.position > 0 : !!d.isOpen);
+  room.covers.filter(isCurtain).forEach((d) => put('ic_curtain', 'шторы', d, open(d)));
+  room.covers.filter((d) => !isCurtain(d)).forEach((d) => (/ворот|гараж|gate|garage/i.test(d.name) ? put('premium_gate', 'ворота', d, open(d)) : put('ic_lock_open', 'двери и окна', d, open(d))));
+  room.toggles.filter((d) => !isFloorHeatingRelay(d)).forEach((d) => put(configured(d.icon, d.kind === 'FAN' ? 'ic_fan' : d.kind === 'IRRIGATION' ? 'premium_irrigation' : equipmentIcon(d)), d.name, d, d.isOn));
+  if (room.cameras?.length) put('ic_camera', 'камера', { available: true }, false);
+  for (const kind of ['leak', 'smoke']) (room.guards ?? []).filter((g) => g.kind === kind).forEach((g) => put(kind === 'leak' ? 'drop' : 'smoke', kind === 'leak' ? 'датчик воды' : 'датчик дыма', g, g.isOn));
+  return [...seen.values()].map((b) => (b.iconName === 'ic_lock_open' && !b.on ? { ...b, iconName: b.live ? 'ic_lock' : 'ic_door' } : b)); // всё закрыто - и замок закрыт
+}
+const roomLamps = (room) => (room.lights ?? []).map((l) => { const name = configured(l.icon, lightIcon(l.name, l.id)), on = l.available && l.isOn; return { iconName: (on && litIcon(name)) || name, name: l.name, on, live: l.available }; });
+/** Рисунки в наборе разной величины. Здесь каждый занимает свой квадрат целиком, и рядом они одного роста. */
+const boxes = new Map();
+function evenIcon(name) {
+  const span = icon(name), svg = span.querySelector('svg');
+  span.setAttribute('data-icon', 'even:' + name);
+  if (!svg) return span;
+  if (!boxes.has(name)) {
+    const probe = svg.cloneNode(true); probe.setAttribute('style', 'position:absolute;width:24px;height:24px;visibility:hidden');
+    document.body.append(probe); const b = probe.getBBox(); probe.remove();
+    const side = Math.max(b.width, b.height) * 1.1;
+    boxes.set(name, side ? [b.x + b.width / 2 - side / 2, b.y + b.height / 2 - side / 2, side, side].map((n) => +n.toFixed(2)).join(' ') : '0 0 24 24');
+  }
+  svg.setAttribute('viewBox', boxes.get(name));
+  return span;
+}
+const IN_ROW = 5;
+/** Значки по пять в ряд; что не влезло, числом. */
+function bitRow(bits, cls, rows = 1) {
+  if (!bits.length) return null;
+  const few = bits.length > IN_ROW * rows ? bits.slice(0, IN_ROW * rows - 1) : bits;
+  return h('div.bits' + cls, { 'aria-hidden': 'true' }, few.map((b) => h('i', { class: b.on ? 'on' : b.live ? '' : 'off', title: b.name }, evenIcon(b.iconName))), bits.length > few.length ? h('span.rest', '+' + (bits.length - few.length)) : null);
+}
+/** Плитка комнаты: что внутри и что работает. Нажатие открывает комнату, там всё и включают. */
 function dashRoom(room, ctx) {
   const trouble = alarmsOf([room]);
   const lights = room.lights ?? [];
@@ -162,35 +196,21 @@ function dashRoom(room, ctx) {
   const temp = roomAir(room)?.value ?? (/двор|улиц|участок|террас|(^|\s)сад(\s|$)/i.test(pageOf(room)) ? ctx.weather?.temperature : null); // у двора погода
   const on = room.toggles.filter((d) => d.available && d.isOn).length + room.climates.filter((d) => d.available && d.kind === 'AC' && d.mode !== 'off').length;
   const curtains = room.covers.filter((c) => c.available && isCurtain(c));
-  const info = [...new Set(trouble.map((a) => GUARD[a.kind].alarm)), lights.length ? (lit ? `свет ${lit} из ${lights.length}` : 'свет выкл.') : 'без света', on ? `приборы: ${on}` : null,
+  const info = [...new Set(trouble.map((a) => GUARD[a.kind].alarm)), lights.length ? (lit ? `свет ${lit} из ${lights.length}` : 'свет выкл.') : null, on ? `приборы: ${on}` : null,
     room.climates.some((d) => d.available && d.kind !== 'AC' && d.mode !== 'off') ? 'отопление' : null,
     curtains.length ? (curtains.some((c) => (c.position ?? 0) > 0) ? 'шторы открыты' : 'шторы закрыты') : null].filter(Boolean).join(' · ');
-  const shown = lights.length > ROOM_LAMPS ? lights.slice(0, ROOM_LAMPS - 1) : lights;
+  const bits = roomBits(room), lamps = roomLamps(room);
   const card = h('div.dash-room', { 'data-key': 'dr:' + room.id },
-    press('dash-open', { nav: 'room:' + pageKey(room), label: `${pageOf(room)}: ${info}` },
-      h('span.top', h('span.name', pageOf(room)), trouble.length ? icon(trouble[0].kind === 'leak' ? 'drop' : 'smoke') : temp != null ? h('span.temp', formatTemp(temp) + '°') : null),
-      h('span.info', info)),
-    lights.length ? h('div.lamps', shown.map((l) => press('lamp-btn', { act: { type: 'LightSet', id: l.id, on: !l.isOn }, on: l.available && l.isOn, enabled: l.available && ctx.live, label: `${l.name}: ${!l.available ? 'нет связи' : l.isOn ? 'включено' : 'выключено'}`, key: 'lb:' + l.id },
-      lamp(configured(l.icon, lightIcon(l.name)), l.available && l.isOn))), lights.length > shown.length ? h('span.rest', '+' + (lights.length - shown.length)) : null) : h('span.none', 'без света'));
+    press('dash-open', { nav: 'room:' + pageKey(room), label: `${pageOf(room)}: ${info || (bits.length ? bits.map((b) => b.name).join(', ') : 'приборов нет')}` },
+      h('span.top', h('span.name', { class: pageOf(room).length > 12 ? 'long' : '' }, pageOf(room)), trouble.length ? icon(trouble[0].kind === 'leak' ? 'drop' : 'smoke') : temp != null ? h('span.temp', formatTemp(temp) + '°') : null),
+      trouble.length ? h('span.info', [...new Set(trouble.map((a) => GUARD[a.kind].alarm))].join(', ')) : !lamps.length && !bits.length ? h('span.info', 'приборов пока нет') : null),
+    bitRow(lamps, '.lamps'), bitRow(bits, '', trouble.length ? 1 : 2));
   if (lit) card.classList.add('lit');
   if (trouble.length) card.classList.add('trouble');
   return card;
 }
 
-/** Разделы «Управления» на главной — как homeSections() Android-планшета. */
-export function homeSections({ music = false, youtube = false, cameras = false, heating = true } = {}) {
-  return ['Свет', 'Климат', ...(heating ? ['Отопление'] : []), 'Шторы', ...(music ? [MUSIC] : []), ...(cameras ? [CAMERAS] : []), ...(youtube ? [YOUTUBE] : [])];
-}
-
 const roomy = (g) => !g.phone && (g.cardWidth - 16) / 2 >= 190;
-
-function houseSections(rooms, rows, cols) {
-  const houses = buildings(rooms);
-  return houses.flatMap((house) => [
-    sectionTitle(houses.length < 2 ? 'Зоны дома' : house || MAIN_BUILDING, 'house:' + house),
-    grid(cols, rows.filter((r) => buildingOf(r.zone) === house).map(zoneRow), 'zones:' + house),
-  ]);
-}
 
 const SECTION_ICON = { [DEVICES]: 'ic_power', [REPORT]: 'report', [CALENDAR]: 'calendar', [SCENES]: 'scene', [MORE]: 'dots', 'Свет': 'ic_light', 'Климат': 'ic_fan', 'Отопление': 'ic_radiator', 'Шторы': 'ic_curtain', [MUSIC]: 'ic_music', 'Камеры': 'ic_camera' };
 
@@ -198,20 +218,6 @@ const SECTION_ICON = { [DEVICES]: 'ic_power', [REPORT]: 'report', [CALENDAR]: 'c
 function stat(description, iconName, big, small, to) {
   return press('stat', { ...(typeof to === 'string' ? { nav: to } : { act: to }), label: description },
     h('span.big', icon(iconName), big), h('span.small', small));
-}
-
-function zoneIcon(zone) {
-  return { 'Подвал': 'premium_stairs', 'Терраса': 'premium_terrace', 'Двор': 'premium_tree', 'Бассейн': 'premium_pool' }[zone] ?? 'premium_home';
-}
-
-function zoneRow(row) {
-  const title = zoneLabel(row.zone);
-  return press('zone-row', { nav: 'zone:' + row.zone, label: title, key: 'zone:' + row.zone },
-    h('span.bubble', icon(zoneIcon(row.zone))),
-    h('span.text', h('span.name', title), row.meta ? h('span.meta', row.meta) : null),
-    row.airTemp != null ? h('span.temp', formatTemp(row.airTemp) + '°') : null,
-    row.lightsOn > 0 ? h('span.lit', icon('ic_light'), `горит ${row.lightsOn}`) : h('span.dark', 'свет выкл.'),
-    icon('premium_next', 'next'));
 }
 
 /** Страница этажа: карточки комнат с фото (FloorOverview); grouped — группы комнат одной плиткой. */
@@ -317,7 +323,7 @@ function heatingPage(model, outdoor, g, ctx) {
           press('step', { enabled: d.available && ctx.live && isOn && target < d.max, act: { ui: 'target', id: d.id, up: true }, label: `Теплее: ${room.name}` }, '+')),
         press('heat-switch', { on: isOn && d.available, enabled: d.available && ctx.live && (isOn || !!heat), label: `${label}: ${room.name}`, act: isOn ? { type: 'ClimateMode', id: d.id, mode: 'off' } : heat ? { type: 'ClimateMode', id: d.id, mode: heat } : null }, h('i.knob')));
     });
-    return h('section.card', { 'data-key': 'heat:' + label }, h('div.card-head', h('div.title', label)), ...rows);
+    return h('section.card.heat-card', { 'data-key': 'heat:' + label }, h('div.card-head', h('div.title', label)), ...rows);
   }), g, 'heating'));
   return out;
 }
@@ -405,7 +411,7 @@ function roomPage(model, selected, g, ctx) {
   if (list.length) out.push(cards(list, g, 'room-cards'));
   out.push(...fanRows(model.fans, g, ctx));
   if (!selected.length) out.push(emptySection());
-  if (ctx.has3d) {
+  {
     if (room && !ctx.side && ctx.in3d(room.id)) out.unshift(h('div', { 'data-key': 'see3d' }, actionButton('Осмотреть комнату в 3D', { iconName: 'premium_home', act: { ui: 'see3d', id: room.id } })));
     out.push(...selected.map((r) => sensorsCard(r, ctx)).filter(Boolean));
   }

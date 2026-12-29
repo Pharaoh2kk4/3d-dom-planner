@@ -3,6 +3,7 @@
 // вокруг дома меняют лишь вид на этом устройстве.
 
 import { h, icon, morph } from './dom.js';
+import { isVital } from './components.js';
 import { isCurtain } from '../model/navigation.js';
 import { formatTemp, roomAir } from '../model/summary.js';
 import { TONE } from '../model/tuning.js';
@@ -25,7 +26,7 @@ function deviceIndex(rooms) {
     for (const d of room.lights ?? []) index.set(d.id, { name: d.name, role: 'light', on: d.available && d.isOn, tunable: !!d.tune, kelvin: d.tune?.tones ? TONE[d.tune.tones.now].kelvin : null });
     for (const d of room.climates ?? []) index.set(d.id, { name: d.name, role: d.kind.toLowerCase(), battery: d.battery, down: !d.available });
     for (const d of room.covers ?? []) index.set(d.id, { name: d.name, role: 'cover', free: isCurtain(d) });
-    for (const d of room.toggles ?? []) index.set(d.id, { name: d.name, role: d.kind === 'TV' ? 'tv' : d.kind === 'MEDIA' ? 'media' : 'other', down: !d.available });
+    for (const d of room.toggles ?? []) index.set(d.id, { name: d.name, role: d.kind === 'TV' ? 'tv' : d.kind === 'MEDIA' ? 'media' : 'other', down: !d.available, vital: d.available && d.isOn && isVital(d.id, d.name) });
     for (const [field, role, name] of [['airTempId', 'sensor_air_temp', 'Воздух'], ['floorTempId', 'sensor_floor_temp', 'Пол'], ['humidityId', 'sensor_humidity', 'Влажность']]) {
       const id = room.sensors?.[field];
       if (id) index.set(id, { name, role, battery: room.probes?.find((p) => p.id === id)?.battery });
@@ -43,7 +44,7 @@ function readView() {
 /**
  * api: rooms(), states(), toggle(id, on) - та же команда, что у карточек, render(), onRoom(area_id), compact(),
  * step(id, up), target(id), allOff(), close(), clock(), forecast(), onTune(id),
- * onCamera(id), door(), ringing(), onDoor(), health(), onHealth()
+ * onCamera(id), door(), ringing(), onDoor()
  */
 export function createHome3D(api) {
   const { rooms, states, render, onRoom, compact } = api;
@@ -60,7 +61,8 @@ export function createHome3D(api) {
   let shown = '';
   let built = ''; // план и набор устройств, для которых дом построен: на соседний этаж переходим без новой постройки
   let start = {};   // с чего начать новый показ: прогулка продолжается на другом этаже
-  let wanted = null; // комната, которую попросили открыть, пока дом ещё строится
+  let wanted = null; // комната и прибор, которые попросили показать, пока дом ещё строится
+  let last = null;   // последний кадр: пока дом строится снова, на его месте не пустота
   let index = new Map();
   let envOpen = false;
   let more = false; // телефон: раскрыты ли кнопки вида
@@ -80,6 +82,7 @@ export function createHome3D(api) {
     }),
   };
 
+  const keepFrame = () => { try { last = !view.walking && view.room < 0 ? view.eye().veil : null; } catch { last = null; } if (last) last.style.objectFit = 'cover'; };
   const dispose = () => { token = null; shown = ''; view?.dispose(); view = null; };
   const floors = () => plan?.floors ?? [];
   const current = () => Math.min(floors().length - 1, floor ?? Math.max(0, floors().findIndex((f) => f.name !== 'Подвал')));
@@ -96,11 +99,11 @@ export function createHome3D(api) {
     if (key !== shown && view && base === built && !compact() && view.show(current())) { shown = key; start = {}; }
     if (key === shown) {
       if (wanted != null && view && !compact()) { // этот этаж уже на экране: сразу летим в комнату
-        const i = wanted; wanted = null; if (view.walking) view.exitRoom(); view.set({}); view.enterRoom(i);
+        const [i, device] = wanted; wanted = null; if (view.walking) view.exitRoom(); view.set({}); view.enterRoom(i, device);
       }
       return;
     }
-    const begin = { ...look, ...start }; start = {};
+    const begin = { ...look, ...(last && !wanted ? { veil: last } : {}), ...start }; start = {};
     dispose();
     shown = key;
     built = base;
@@ -114,7 +117,7 @@ export function createHome3D(api) {
         hass: () => hass,
         can,
         compact,
-        hold: (id) => id.startsWith('valve.') || (index.get(id)?.role === 'cover' && !index.get(id).free),
+        hold: (id) => id.startsWith('valve.') || !!index.get(id)?.vital || (index.get(id)?.role === 'cover' && !index.get(id).free),
         toggle: (id, on) => (can(id) ? api.toggle(id, on) : false),
         step: api.step,
         target: api.target,
@@ -132,10 +135,10 @@ export function createHome3D(api) {
         // кнопки вокруг дома: сверху и снизу, по бокам
         keep: () => { // подписи приборов не должны прятаться под кнопками
           const at = host.getBoundingClientRect();
-          return [...el.querySelectorAll('.hud-side, .hud-dock, .hud-status, .hud-clock, .hud-heat')].map((x) => x.getBoundingClientRect()).filter((r) => r.width)
-            .map((r) => ({ x1: Math.round(r.left - at.left), x2: Math.round(r.right - at.left), y1: Math.round(r.top - at.top), y2: Math.round(r.bottom - at.top) }));
+          return [...el.querySelectorAll('.hud-side, .hud-dock, .hud-status, .hud-clock, .hud-heat'), ...document.querySelectorAll('.alarm-bar, .drawer')].map((x) => [x.getBoundingClientRect(), x.classList.contains('drawer')]).filter(([r]) => r.width)
+            .map(([r, over]) => ({ over, x1: Math.round(r.left - at.left), x2: Math.round(r.right - at.left), y1: Math.round(r.top - at.top), y2: Math.round(r.bottom - at.top) }));
         },
-        margin: () => (window.innerWidth < 700 ? [96, 14] : [92, 60]),
+        margin: () => (window.innerWidth < 700 ? [96, 14] : window.innerHeight <= 500 ? [56, 14] : [92, 60]),
         onFloor: (i, next) => { floor = i; if (next?.alive) { mount(); paint(); return; } start = next ?? {}; render(); },
         name: (id) => index.get(id)?.name ?? id,
         role: (id) => index.get(id)?.role ?? 'other',
@@ -144,8 +147,8 @@ export function createHome3D(api) {
         onChange: () => paint(),
       }, begin);
       if (mine !== token) { mounted.dispose(); return; }
-      view = mounted;
-      if (wanted != null) { view.enterRoom(wanted); wanted = null; }
+      view = mounted; last = null;
+      if (wanted != null) { view.enterRoom(...wanted); wanted = null; }
       paint();
     } catch (error) {
       console.warn('[bms] 3D', error);
@@ -176,14 +179,6 @@ export function createHome3D(api) {
       view?.scenic ? [h('small', 'Вокруг дома'), chips('place', PLACES)] : null);
   }
 
-  /** Плашка состояния дома: на весь экран шапки не видно, а знать о беде надо. */
-  function healthButton() {
-    const now = api.health();
-    const b = button('health', now.title, { on: now.open, ic: now.level === 'ok' ? 'ok' : 'warn', cls: 'health', label: `Состояние дома: ${now.title}`, short: now.level === 'ok' ? '' : now.level === 'alarm' ? 'Тревога' : String(now.count) });
-    b.firstChild.classList.add(now.level);
-    return b;
-  }
-
   function paint() {
     const small = compact();
     const parts = [];
@@ -192,12 +187,12 @@ export function createHome3D(api) {
     else if (!view?.walking) {
       const lights = [...index.values()].filter((d) => d.role === 'light'); const lit = lights.filter((d) => d.on).length; const inside = view && view.room >= 0;
       parts.push(h('div.hud-clock', { class: inside ? 'inside' : '', 'data-key': 'clock' }, h('span', new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })), h('b', api.clock())));
-      const row = [healthButton()];
+      const row = [];
       if (lights.length) {
         const off = button('alloff', 'Выключить свет'); off.disabled = !lit; if (!lit) off.setAttribute('disabled', '');
         row.push(h('span', `Свет: ${lit} из ${lights.length}`), off);
       }
-      parts.push(h('div.hud-status.glass', { class: inside ? 'inside' : '', 'data-key': 'status' }, row));
+      if (row.length) parts.push(h('div.hud-status.glass', { class: inside ? 'inside' : '', 'data-key': 'status' }, row));
       if (look.heat && !inside) parts.push(h('div.hud-heat.glass', { 'data-key': 'heat' }, h('span', 'Холодно'), h('i'), h('span', 'Жарко'), h('div', ['17°', '20°', '23°', '26°', '29°'].map((t) => h('small', t)))));
       parts.push(h('div.hud-side.glass', { class: `${inside ? 'inside' : ''}${more ? ' open' : ''}`, 'data-key': 'side' }, inside ? [] : floorButtons(),
         inside ? [] : [button('more', 'Вид', { on: more, cls: 'hud-more' }),
@@ -220,7 +215,6 @@ export function createHome3D(api) {
     walk: () => { envOpen = more = false; view?.walk(); },
     clean: () => { look.clean = !look.clean; envOpen = more = false; view?.set({ clean: look.clean }); },
     close: () => api.close(),
-    health: () => api.onHealth(),
     top: () => { look.top = !look.top; view?.set({ top: look.top }); },
     low: () => { look.low = !look.low; view?.set({ low: look.low }); },
     labels: () => { look.labels = !look.labels; save(); view?.set({ labels: look.labels }); },
@@ -249,19 +243,19 @@ export function createHome3D(api) {
     /** Есть ли комната на плане: тогда её можно осмотреть в 3D. */
     has: (areaId) => floors().some((f) => f.rooms.some((r) => r.area_id === areaId)),
     /** Влететь в комнату, даже если она на другом этаже. */
-    open(areaId) {
+    open(areaId, device) {
       const at = floors().findIndex((f) => f.rooms.some((r) => r.area_id === areaId));
       if (at < 0) return;
       const room = floors()[at].rooms.findIndex((r) => r.area_id === areaId);
       look.clean = false;
       // дом строится заново при каждом входе на страницу, поэтому комнату помним
-      wanted = room; floor = at;
+      wanted = [room, device]; floor = at;
     },
     /** Вышли из полного экрана: чистый вид не должен остаться без кнопок. */
     reset() { look.clean = false; envOpen = more = false; view?.set({ clean: false }); },
     /** Вызывается после каждой отрисовки: slot есть только на главной. */
     attach(slot) {
-      if (!slot || !this.available) { if (view || token) dispose(); return; }
+      if (!slot || !this.available) { if (view || token) { if (view) keepFrame(); dispose(); } return; }
       if (el.parentNode !== slot) slot.replaceChildren(el);
       mount();
       paint();

@@ -74,3 +74,18 @@ console.log("ok tablet-extras");
   const month = energyWindow(rows, 'month'); assert.equal(month.bars.at(-1).kwh, 52); assert.equal(month.bars.at(-2).kwh, 60); assert.equal(month.bars[0].known, false); assert.equal(month.older, false);
   const back = energyWindow(rows, 'day', 1); assert.equal(+back.bars.at(-1).from, +new Date(2026, 11, 19)); assert.equal(back.newer, true); assert.equal(perDay(rows, back.bars), 2); assert.equal(perDay(rows, energyWindow(rows, 'day', 60).bars), null);
 }
+
+// ---- значок лампы: вид с чертежа важнее названия, горящая лампа рисуется залитой
+{
+  const { lightIcon, litIcon, lampsFromPlan } = await import(web + "ui/components.js"), { ICONS } = await import(web + "ui/icons.js"), { EXTRA_ICONS } = await import(web + "ui/icons-extra.js");
+  const by = { "Споты зала": "light_spot", "Трек": "light_track", "Подсветка ТВ": "light_strip", "Люстра": "light_chandelier", "Подвес над столом": "light_pendant", "Бра слева": "light_sconce", "Торшер": "light_floor", "Подсветка лестницы": "light_stairs", "Фонарь у входа": "light_flood", "Свет": "ic_light", "Лампа": "ic_light" };
+  for (const [name, want] of Object.entries(by)) assert.equal(lightIcon(name, "light.x"), want, name);
+  lampsFromPlan({ floors: [{ devices: { "light.b": { x: 1, y: 1, model: "sconce" } }, fixtures: [{ type: "track", entity: "light.a" }, { type: "lamp", entity: "light.c" }, { type: "lightbox", entity: "light.d" }, { type: "curtain", entity: "cover.a" }] }] });
+  assert.deepEqual([lightIcon("Свет 1", "light.a"), lightIcon("Свет 2", "light.b"), lightIcon("Свет 3", "light.c"), lightIcon("Подвесы", "light.c"), lightIcon("Свет", "light.d"), lightIcon("Споты", "light.z")], ["light_track", "light_sconce", "light_chandelier", "light_pendant", "light_panel", "light_spot"]);
+  const three = await import("../custom_components/bms_tablet/panel/icons3d.js"); for (const [k, v] of Object.entries(EXTRA_ICONS)) if (k.startsWith("light_")) assert.equal(three.ICONS[k], v, `в 3D и на плитке один рисунок: ${k}`);
+  assert.equal(three.iconFor("spots", "light", "light.a"), EXTRA_ICONS.light_spot); assert.equal(three.iconFor("lamp", "light", "light.a", "Подвесы"), EXTRA_ICONS.light_pendant); assert.equal(three.iconFor("lamp", "light", "light.a", "Свет"), three.ICONS.light); assert.equal(three.iconFor("lamp", "", "", "", "lightbox"), EXTRA_ICONS.light_panel);
+  lampsFromPlan(null); assert.equal(lightIcon("Свет 1", "light.a"), "ic_light", "плана нет - по названию");
+  for (const name of new Set([...Object.values(by), "light_panel", "light_linear"])) assert.ok((ICONS[name] || EXTRA_ICONS[name]) && (ICONS[litIcon(name)] || EXTRA_ICONS[litIcon(name)]), name);
+}
+{ const { isCurtain } = await import("../custom_components/bms_tablet/web/js/model/navigation.js"), is = (name, deviceClass = null) => isCurtain({ id: "cover.x", name, deviceClass });
+  assert.ok(is("Рулонная кухни") && is("Жалюзи") && is("Что угодно", "shade")); assert.ok(!is("Ворота") && !is("Окно кухни")); }

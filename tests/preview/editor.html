@@ -98,7 +98,7 @@ if(!localStorage.getItem("fake-lost")){const home=JSON.parse(localStorage.getIte
 localStorage.setItem("fake-areas",JSON.stringify(areas.map(a=>({...a,entities:a.entities.map(e=>({...e,state:states[e.entity_id]}))}))));
 const scenes={"scene.kino":"Кино","scene.utro":"Доброе утро","scene.noch":"Спокойной ночи","script.gosti":"Встреча гостей"};
 const ready={open_cover:"open",close_cover:"closed",open_valve:"open",close_valve:"closed",turn_on:"on",turn_off:"off"};
-let hass={states:Object.fromEntries(Object.entries(states).map(([k,v])=>[k,{state:v,attributes:k.startsWith("sensor")?{unit_of_measurement:"°C"}:{}}]).concat(Object.entries(scenes).map(([k,v])=>[k,{entity_id:k,state:"unknown",attributes:{friendly_name:v}}]))),
+let hass={themes:{darkMode:true},states:Object.fromEntries(Object.entries(states).map(([k,v])=>[k,{state:v,attributes:k.startsWith("sensor")?{unit_of_measurement:"°C"}:{}}]).concat(Object.entries(scenes).map(([k,v])=>[k,{entity_id:k,state:"unknown",attributes:{friendly_name:v}}]))),
  // прибор отвечает не сразу, а новое состояние приходит новым объектом, как в настоящем Home Assistant
  callService:async(d,s,{entity_id,hvac_mode})=>{window.lastCall=[d,s,entity_id];await new Promise(r=>setTimeout(r,350));const st=hass.states[entity_id];if(!st||st.state==="unavailable")return;
   const state=hvac_mode??ready[s]??(d==="cover"?(st.state==="open"?"closed":"open"):st.state==="off"?"on":"off");hass=window.hass={...hass,states:{...hass.states,[entity_id]:{...st,state}}};ed.hass=hass},
@@ -112,7 +112,7 @@ let hass={states:Object.fromEntries(Object.entries(states).map(([k,v])=>[k,{stat
   if(m.type==="bms_tablet/home/update"){for(const[k,v]of Object.entries(m.patch)){if(k==="scenes")home.scenes={...home.scenes,...v};
      else if(k==="rooms")for(const[id,room]of Object.entries(v)){const mine=(home.rooms??={})[id]??={};for(const[key,x]of Object.entries(room)){if(x&&typeof x==="object"&&!Array.isArray(x)){mine[key]={...mine[key],...x};for(const n in mine[key])if(mine[key][n]===null)delete mine[key][n]}else mine[key]=x}}
      else home[k]=v}localStorage.setItem("fake-home",JSON.stringify(home));return{}}
-  if(m.type==="bms_tablet/photos"||m.type==="bms_tablet/ai"){const r=await fetch("/fake/"+m.type.slice(11),{method:"POST",body:JSON.stringify(m)}),d=await r.json();if(!r.ok)throw new Error(d.message);return d}
+  if(["photos","ai","copies"].includes(m.type.slice(11))){const r=await fetch("/fake/"+m.type.slice(11),{method:"POST",body:JSON.stringify(m)}),d=await r.json();if(!r.ok)throw new Error(d.message);return d}
   return{};
  }}};
 window.hass=hass;const ed=document.querySelector("bms-tablet-editor");ed.hass=hass;

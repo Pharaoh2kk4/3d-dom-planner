@@ -34,6 +34,12 @@ const PARTS = { lost: ["Потеряно", true], silent: ["Не на связи
 
 const ZOOM = [16, 24, 32, 40, 48, 64, 88, 120]; // пикселей в метре
 const TOOLS = [["move", "Выбрать"], ["room", "Комната"], ["poly", "По углам"], ["door", "Дверь"], ["window", "Окно"], ["stairs", "Лестница"], ["furniture", "Мебель"], ["fix", "Инженерия"]];
+const TOOLS3 = [["move", "Выбрать"], ["furniture", "Мебель"], ["fix", "Инженерия"]];
+const HINTS3 = {
+  move: "Нажмите на вещь, чтобы выбрать её, потом тяните. Размер, цвет и поворот справа. Нажатие на пол открывает комнату и её отделку. Стены и новые проёмы рисуют на чертеже.",
+  furniture: "Нажмите на пол там, где должен стоять предмет, и напишите, что это.",
+  fix: "Выберите справа, что ставите, и нажмите на место: на стену, у окна или на потолок. Удобнее зайти в комнату.",
+};
 const HINTS = {
   move: "Нажмите на предмет или комнату и тяните. У выбранной комнаты тянутся стены и углы, плюс на стене добавляет угол. Пустое место двигает лист.",
   room: "Протяните комнату по диагонали. Клетка — 1 метр.",
@@ -55,7 +61,7 @@ const STYLE = `
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
 .bar button.on{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}
 .bar button[disabled]{opacity:.4;pointer-events:none}
-.bar .gap{flex:1}
+.bar .gap{flex:1}.bar .said{order:9;flex:1 0 100%;margin:0;text-align:right}.bar .said:empty{display:none}.bar .right{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}.bar.top{gap:7px}.bar.top .right{gap:7px}.bar.top button{padding-left:12px;padding-right:12px;white-space:nowrap}@media (max-width:760px){.bar .right{margin-left:0}}
 .bar label.tick{display:flex;align-items:center;gap:6px;font-size:13px}
 .bar label.tick input[type=checkbox]{width:auto;margin:0}
 .pl .canvas{overflow:auto;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color);height:62vh;min-height:320px}
@@ -100,7 +106,16 @@ const STYLE = `
 .ask>div>b{display:block;margin:0 0 6px;font-size:18px}
 .ask select,.ask textarea{box-sizing:border-box;width:100%}
 .ask textarea{height:110px;resize:vertical;padding:10px;border-radius:10px;border:1px solid var(--divider-color);background:var(--primary-background-color);color:inherit;font:12px/1.45 monospace}
+.ask .bar input[type=text]{flex:1;min-width:180px;box-sizing:border-box}
+.copies{max-height:46vh;overflow:auto;margin:6px 0}
+.copy{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;border-bottom:1px solid var(--divider-color)}
+.copy>span:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.copy b{font-size:15px;font-weight:600}.copy small{display:block;margin-top:2px;opacity:.7;font-size:12px}
+.copy .do{display:flex;flex-wrap:wrap;gap:6px}.copy .do button{padding:7px 12px;font-size:13px}
+.copy .danger{color:var(--error-color,#e06666)}
+.peekbar b{overflow-wrap:anywhere}
 .ask .hint{margin:6px 0}.ask .tick{display:flex;gap:8px;align-items:center;font-size:13px}.ask .tick input{width:auto;margin:0}.ask .tick[hidden]{display:none}.ask .bar{margin:12px 0 0}
+.pl.peek>div>.bar>:not([data-p=zoom]):not([data-p=fit]):not(.gap){display:none}
+.in3 .shot{display:none!important}
 .view3d{height:66vh;min-height:360px;border-radius:14px;overflow:hidden;background:#14171c}
 @media(max-width:900px){.pl{grid-template-columns:minmax(0,1fr)}}
 `;
@@ -181,16 +196,18 @@ export class PlanEditor {
     }, 200);
   }
 
-  _paintLive() {
-    for (const o of this.el.querySelectorAll("[data-live]")) {
+  _paintLive() { for (const root of [this.el, this.beside]) if (root) this._paintIn(root); }
+  _paintIn(root) {
+    for (const o of root.querySelectorAll("[data-live]")) {
       const id = o.dataset.live, e = this._entity(id), now = e.lost ? { text: "Нет в Home Assistant", tone: "lost" } : LINK.stateOf(this.states[id], e.role);
       if (o.textContent !== now.text) o.textContent = now.text; o.className = now.tone;
     }
     const c = this.check;
     if (c && !c.done && JSON.stringify([this.states[c.id]?.state, this.states[c.id]?.attributes]) !== c.was) { c.done = true; c.text = `Ответ через ${metres(Math.round((performance.now() - c.at) / 100) / 10)} с: связь работает`; }
-    const b = this.el.querySelector('[data-p="probe"]'); if (!b) return;
-    const id = b.dataset.v, does = this._probeOf(id); b.hidden = !does; if (does && b.textContent !== does.title) b.textContent = does.title;
-    const said = this.el.querySelector('[data-role="checked"]'), text = c?.id === id ? c.text : ""; if (said.textContent !== text) said.textContent = text;
+    for (const b of root.querySelectorAll('[data-p="probe"]')) {
+      const id = b.dataset.v, does = this._probeOf(id); b.hidden = !does; if (does && b.textContent !== does.title) b.textContent = does.title;
+      const said = (b.closest(".ln") || b.parentNode).querySelector('[data-role="checked"]'), text = c?.id === id ? c.text : ""; if (said.textContent !== text) said.textContent = text;
+    }
   }
 
   _probeOf(id) {
@@ -337,6 +354,9 @@ export class PlanEditor {
   /** То же для списка из сверки. Возвращает, скольким не нашлось места. */
   put(list) { const at = this.floor, left = list.filter((e) => !this._placeOne(e)).length; this.floor = at; this._changed(); return left; }
 
+  /** Показать на чертеже прибор, которого в Home Assistant уже нет. */
+  see(id) { const row = LINK.links(this.plan).find((l) => l.id === id); if (row) this._goto(row); }
+
   /** Показать вещь на чертеже: этаж, выбор и лист по центру. */
   _goto(row) {
     this.floor = this.floorWas = row.floor; this.sel = { kind: row.kind, id: row.key }; this.tool = "move"; this.view = "2d"; this.render();
@@ -395,7 +415,8 @@ export class PlanEditor {
   _key(e) {
     if (!this.el.isConnected) { window.removeEventListener("keydown", this.onKey); this.keys = false; return; }
     if (this.ask) { if (e.key === "Escape") this._closeAsk(); return; }
-    if (this.view !== "2d" || /^(INPUT|SELECT|TEXTAREA)$/.test(e.composedPath()[0]?.tagName)) return;
+    if (this.peek) return;
+    if ((this.view !== "2d" && !this.edit3) || /^(INPUT|SELECT|TEXTAREA)$/.test(e.composedPath()[0]?.tagName)) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === "KeyZ") { if (e.shiftKey) this.redo(); else this.undo(); }
     else if (mod && e.code === "KeyY") this.redo();
@@ -420,7 +441,7 @@ export class PlanEditor {
     this.size = { w: Math.min(200, Math.ceil(Math.max(20, ...rooms.map((r) => r.x + r.w + 3), ...things.map((t) => t.x + 2)))), h: Math.min(200, Math.ceil(Math.max(14, ...rooms.map((r) => r.y + r.h + 3), ...things.map((t) => t.y + 2)))) };
     this.el.innerHTML = `<style>${STYLE}</style>
       ${this._bar()}
-      <div class="pl"><div>
+      <div class="pl ${this.peek ? "peek" : ""}"><div>
         <div class="bar">${TOOLS.map(([id, label]) => `<button data-p="tool" data-v="${id}" class="${this.tool === id ? "on" : ""}">${label}</button>`).join("")}
           <button data-p="ask">Собрать по плану с ИИ</button>
           <span class="gap"></span>
@@ -444,7 +465,7 @@ export class PlanEditor {
 
   /** Перерисовать лист, не трогая остальную страницу: так плавно тянется и не сбивается прокрутка. */
   _draw(side = true) {
-    const svg = this.el.querySelector("svg.sheet"); if (!svg) return;
+    const svg = this.el.querySelector("svg.sheet"); if (!svg) return this.view === "3d" && side ? this._side3() : undefined;
     svg.setAttribute("width", this.size.w * this.m); svg.setAttribute("height", this.size.h * this.m);
     const done = draw({ floor: this.f, ghost: this.ghost, up: this.floor < this.plan.floors.length - 1 || this.floor === 0, sel: this.sel, drag: this.drag, tool: this.tool, wires: this.wires || this.sel?.kind === "fix", poly: this.poly, cursor: this.cursor, spot: this.drag?.kind === "spot" ? this.drag.area : this.naming?.area,
       trace: this.trace, traceW: this.traceW, size: this.size, m: this.m, roomName: (r) => this._roomName(r), entity: (id) => this._entity(id), ties: (id) => this._ties(id) });
@@ -452,7 +473,7 @@ export class PlanEditor {
     this.el.querySelector('[data-p="undo"]').disabled = !this.past.length && !this.poly;
     this.el.querySelector('[data-p="redo"]').disabled = !this.future.length || !!this.poly;
     const hint = this.el.querySelector('[data-role="hint"]');
-    hint.textContent = done.problems.join(" ") || HINTS[this.tool]; hint.classList.toggle("warn", !!done.problems.length);
+    hint.textContent = this.peek ? "Копия открыта только для просмотра." : done.problems.join(" ") || HINTS[this.tool]; hint.classList.toggle("warn", !this.peek && !!done.problems.length);
     if (side) { this.el.querySelector(".side").innerHTML = this._side(); this._paintSnap(); this._paintShot(); this._paintLive(); }
   }
 
@@ -470,16 +491,18 @@ export class PlanEditor {
   }
 
   _bar() {
-    return `<div class="bar">
+    if (this.peek) return this._peekBar();
+    return `<div class="bar top">
       ${this.plan.floors.map((fl, i) => `<button data-p="floor" data-v="${i}" class="${i === this.floor ? "on" : ""}">${esc(fl.name)}</button>`).join("")}
       <button data-p="add-floor">+ Этаж</button>
       ${this.plan.floors.some((f) => f.name === "Подвал") ? "" : `<button data-p="add-basement">+ Подвал</button>`}
       ${this.plan.floors.length > 1 ? `<button data-p="del-floor" class="danger">Удалить этаж</button>` : ""}
-      <span class="gap"></span>
-      <span class="hint" style="margin:0">${esc(this.note || (this.dirty ? "Есть несохранённые изменения" : ""))}</span>
-      ${this._linksButton()}
+      <span class="hint said">${esc(this.note || (this.dirty ? "Есть несохранённые изменения" : ""))}</span>
+      <span class="right">${this._linksButton()}
+      ${this.view === "3d" ? `<button data-p="edit3" class="${this.edit3 ? "on" : ""}">${this.edit3 ? "Готово" : "Править"}</button>` : ""}
+      <button data-p="copies">Копии</button>
       <button data-p="view">${this.view === "2d" ? "Показать 3D" : "К чертежу"}</button>
-      <button data-p="save" class="primary">Сохранить</button></div>`;
+      <button data-p="save" class="primary">Сохранить</button></span></div>`;
   }
 
   /** Этаж в 3D сменился без новой постройки: переносим только отметку на кнопке. */
@@ -491,6 +514,7 @@ export class PlanEditor {
   }
 
   _sideOf() {
+    if (this.peek) return this._peekBox();
     if (this.naming) return this._nameBox();
     if (this.tool === "fix") return this._fixShelf();
     if (this.sel?.kind === "fix" && this.f.fixtures[this.sel.id]) return this._fixBox(this.f.fixtures[this.sel.id], this.sel.id);
@@ -661,6 +685,7 @@ export class PlanEditor {
 
   /** Картинка выбранного предмета: та же модель, что встанет в 3D. */
   _paintShot() {
+    if (this.view !== "2d") return; // в 3D предмет и так перед глазами
     const img = this.el.querySelector('[data-role="shot"]'), dev = this.sel?.kind === "device" ? this._entity(this.sel.id) : null, it = this.sel?.kind === "item" ? this.f.items[this.sel.id] : dev && { type: modelOf(this.f.devices[this.sel.id], dev.name, dev.role), raw: true }; if (!img || !it) return;
     const own = { type: it.type, w: it.w, d: it.d, look: it.look, raw: it.raw }, key = JSON.stringify(own), ready = this.shots.get(key);
     if (ready) { img.src = this.lastShot = ready; return; }
@@ -680,12 +705,15 @@ export class PlanEditor {
     const b = e.target.closest("button[data-p]");
     if (!b) return;
     const { p, v } = b.dataset, it = this.sel?.kind === "device" ? this.f.devices[this.sel.id] : this.sel?.kind === "item" ? this.f.items[this.sel.id] : null;
+    if (p.startsWith("copy-") || p === "copies") return this._copyClick(p, v);
+    if (this.peek && !["zoom", "fit", "floor", "view"].includes(p)) return;
+    if (p === "edit3") { this.edit3 = !this.edit3; this.tool = "move"; this.sel = this.naming = null; if (this.view3) { if (this.edit3 && this.view3.walking) this.view3.exitRoom(); this.view3.set({ clean: this.edit3 }); } this._frame3(); return this.render(); }
     if (p === "tool") { this.tool = v; this.poly = this.cursor = this.naming = null; if (v !== "move") this.sel = null; this.note = ""; this.render(); }
     else if (p === "undo") this.undo();
     else if (p === "redo") this.redo();
     else if (p === "zoom") this._zoomBy(+v);
     else if (p === "fit") this._fit();
-    else if (p === "floor") { this.floor = this.floorWas = +v; this.sel = this.naming = null; this.poly = this.cursor = null; if (this.view === "3d" && this.view3?.show(this.floor)) return this._markFloor(); this.render(); this._fit(); }
+    else if (p === "floor") { this.floor = this.floorWas = +v; this.sel = this.naming = null; this.poly = this.cursor = null; if (this.view === "3d" && this.view3?.show(this.floor)) { this.floor3 = this.floor; this._markFloor(); return this._side3(); } this.render(); this._fit(); }
     else if (p === "add-floor") { this.plan.floors.push(emptyFloor(`${this.plan.floors.filter((f) => f.name !== "Подвал").length + 1} этаж`)); this.floor = this.plan.floors.length - 1; this.sel = this.poly = null; this._changed(); }
     else if (p === "add-basement") { this.plan.floors.unshift(emptyFloor("Подвал")); this.floor = 0; this.sel = this.poly = null; this._changed(); }
     else if (p === "del-floor") {
@@ -811,13 +839,15 @@ export class PlanEditor {
   }
 
   /** Сверка чертежа с Home Assistant без ИИ. */
-  compare() { return MATCH.compare(this.plan, this._survey(), (floor, ri) => this._roomName(this.plan.floors[floor].rooms[ri])); }
+  compare(keep) { return MATCH.compare(this.plan, this._survey(), (floor, ri) => this._roomName(this.plan.floors[floor].rooms[ri]), (e) => YARD.test(`${e.area.name} ${e.name}`), keep); }
   compareText(res = this.compare()) { return MATCH.report(res); }
-  /** Связать вещь с чертежа и прибор. pairs: [{thing, e}]. */
+  /** Связать вещь с чертежа и прибор. pairs: [{thing, e}], e = null - снять связь. */
   tie(pairs) {
-    for (const { thing, e } of pairs) { const id = typeof e === "string" ? e : e.id; this._lift(id); thing.it.entity = id; }
-    this._changed(`Связано: ${pairs.length}`);
+    for (const { thing, e } of pairs) { const id = typeof e === "string" ? e : e?.id, slot = thing.slot || "entity"; if (id) { this._lift(id); thing.it[slot] = id; } else delete thing.it[slot]; }
+    this._changed(pairs.some((p) => p.e) ? `Связано: ${pairs.length}` : "Связь снята");
   }
+  /** Отдельный значок прибора: поменять прибор на том же месте или убрать с чертежа. */
+  swap(row, id) { if (id) this._relink(row, id); else { this._lift(row.id); this._changed("Значок убран с чертежа"); } }
 
   /** Текст задания. kind: plan, check, detail, looks, gear. ids - комнаты, shots - фото по порядку. */
   async task(kind, ids = [], shots = []) {
@@ -868,6 +898,11 @@ export class PlanEditor {
    * Возвращает {lines, missing: {id комнаты: [чего не хватает на фото]}}. Ошибку бросает словами.
    */
   applyAnswer(text, kind, ids = []) {
+    this._endPeek(); const before = JSON.stringify(this.plan), got = this._applyAnswer(text, kind, ids);
+    if (JSON.stringify(this.plan) !== before) this._keep(before, kind === "plan" ? "Перед сборкой ИИ по плану" : kind === "gear" ? "Перед расстановкой приборов ИИ" : "Перед сборкой ИИ по фото");
+    return { ...got, before };
+  }
+  _applyAnswer(text, kind, ids) {
     const mode = kind, f = this.f, lines = [], told = { unsure: [], skipped: [], absent: [], missing: [] }, only = mode === "gear", missing = {}, all = this._gear(); let things = 0, gear = 0, wrong = 0, fixed = 0;
     const furnish = (ri, objects) => {
       const room = f.rooms[ri], area = this._area(room.area_id), list = area ? this.ctx.entitiesOf(area).map((e) => ({ id: e.entity_id, name: e.name, role: this.ctx.roleOf(area, e) })) : [];
@@ -1125,6 +1160,7 @@ export class PlanEditor {
   }
 
   _down(e) {
+    if (this.peek) { if (e.target.closest("svg.sheet") && !(e.button > 0) && !this.drag) { this._grab(e, this._raw(e), null); try { this.el.querySelector("svg.sheet").setPointerCapture(e.pointerId); } catch { /* палец уже отпущен */ } } return; }
     const photo = e.target.closest('[data-role="snap"]'); if (photo) return this._pickColor(e, photo);
     if (!e.target.closest("svg.sheet") || e.button > 0 || this.drag) return;
     const raw = this._raw(e), hit = e.target.closest("[data-kind]");
@@ -1203,14 +1239,15 @@ export class PlanEditor {
     this._settle(it); this.f.items.push(it); this.sel = { kind: "item", id: this.f.items.length - 1 }; this._changed();
   }
 
-  _move(e) {
-    const d = this.drag;
+  /** at - точка на чертеже, если тянут в 3D; там мышь этого листа ни при чём. */
+  _move(e, at = null) {
+    const d = this.drag; if (d?.in3 && !at) return;
     if (!d) {
       if (this.poly && e.target.closest?.("svg.sheet")) { this.cursor = this._polyPoint(this._raw(e)); this._draw(false); }
       return;
     }
     if (d.kind === "pan") { d.box.scrollLeft = d.x - e.clientX; d.box.scrollTop = d.y - e.clientY; return; }
-    const raw = this._raw(e);
+    const raw = at || this._raw(e);
     if (d.kind === "spot") { d.area = Math.hypot(e.clientX - d.at[0], e.clientY - d.at[1]) < 8 ? null : this._spot(d.from, raw); return this._draw(false); }
     if (d.kind === "draw") {
       const pt = this._magnet(raw, new Set(d.room ? [this.f.rooms.length - 1] : [])), x = Math.min(pt.x, d.from.x), y = Math.min(pt.y, d.from.y), w = Math.abs(pt.x - d.from.x), h = Math.abs(pt.y - d.from.y);
@@ -1219,7 +1256,7 @@ export class PlanEditor {
       G.setPoints(d.room, [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]);
       return this._draw(false);
     }
-    if (!d.moved && Math.hypot(raw.x - d.raw.x, raw.y - d.raw.y) * this.m < 4) return; // дрогнул палец - это ещё не перетаскивание
+    if (!d.moved && Math.hypot(raw.x - d.raw.x, raw.y - d.raw.y) * (d.in3 ? 400 : this.m) < 4) return; // дрогнул палец - это ещё не перетаскивание
     d.moved = true;
     // каждый раз от начального положения, а не от прошлого кадра
     const next = structuredClone(d.base), dx = raw.x - d.raw.x, dy = raw.y - d.raw.y, ri = this.sel.id; let ok = true;
@@ -1264,9 +1301,9 @@ export class PlanEditor {
   }
   _aligned(v, k, skip) { return this.f.rooms.some((r, i) => !skip.has(i) && G.corners(r).some((p) => Math.abs(p[k] - v) < 0.001)); }
 
-  _up() {
+  _up(in3 = false) {
     const d = this.drag;
-    if (!d) return;
+    if (!d || !!d.in3 !== in3) return;
     this.drag = null;
     if (d.kind === "pan") return this._draw();
     if (d.kind === "spot") {
@@ -1290,42 +1327,149 @@ export class PlanEditor {
   }
 
   // ---------- 3D ----------
-  async _render3d() {
-    this._disposeView();
-    this.el.innerHTML = `<style>${STYLE}</style>${this._bar()}<div class="view3d"></div>
-      <p class="hint">Крутите мышью, колесо приближает. Нажатие на прибор включает или выключает его в Home Assistant, на пустое место в комнате заходит внутрь, на лестницу меняет этаж.</p>`;
-    const host = this.el.querySelector(".view3d");
-    const token = (this.token = {});
+  /** Страница вокруг 3D: сам дом при этом не перестраивается. */
+  _frame3() {
+    const tools = this.edit3 ? `<div class="bar">${TOOLS3.map(([id, label]) => `<button data-p="tool" data-v="${id}">${label}</button>`).join("")}<span class="gap"></span><button data-p="undo" title="Ctrl+Z">Отменить</button><button data-p="redo" title="Ctrl+Y">Вернуть</button></div>` : "", host = this.el.querySelector(".view3d") || document.createElement("div"); host.className = "view3d";
+    this.el.innerHTML = `<style>${STYLE}</style>${this._bar()}${tools}<div class="${this.edit3 ? "pl in3" : ""}"><div data-role="stage"><p class="hint" data-role="hint"></p></div>${this.edit3 ? `<div class="side"></div>` : ""}</div>`;
+    this.el.querySelector('[data-role="stage"]').prepend(host); return host;
+  }
+  _side3() {
+    const hint = this.el.querySelector('[data-role="hint"]'); if (!hint) return;
+    hint.textContent = this.peek ? "Копия открыта только для просмотра." : !this.edit3 ? "Крутите мышью, колесо приближает. Нажатие на прибор включает или выключает его в Home Assistant, на пустое место в комнате заходит внутрь, на лестницу меняет этаж. Чтобы двигать и менять вещи, нажмите «Править»." : HINTS3[this.tool] || HINTS3.move;
+    if (!this.edit3) return;
+    for (const b of this.el.querySelectorAll('[data-p="tool"]')) b.classList.toggle("on", b.dataset.v === this.tool);
+    this.el.querySelector('[data-p="undo"]').disabled = !this.past.length; this.el.querySelector('[data-p="redo"]').disabled = !this.future.length;
+    this.el.querySelector(".side").innerHTML = this._side(); this._paintSnap(); this._paintLive(); this.view3?.mark();
+  }
+  _render3d() {
+    const active = this.el.getRootNode().activeElement, d = active && this.el.contains(active) ? active.dataset : {}, focus = d.p ? `[data-p="${d.p}"]${d.i ? `[data-i="${d.i}"]` : ""}${d.v ? `[data-v="${CSS.escape(d.v)}"]` : ""}` : null;
+    if (!this.el.querySelector('[data-role="stage"]')) this._frame3(); else this.el.querySelector(".bar").outerHTML = this._bar();
+    this._side3(); if (focus) this.el.querySelector(focus)?.focus({ preventScroll: true });
+    return this._build3();
+  }
+
+  /** Строим дом, если чертёж изменился. Видеокарта одна, поэтому постройки идут по очереди, а в счёт идёт последняя правка. */
+  async _build3() {
+    if (this.building) { this.again3 = true; return; }
+    const key = () => JSON.stringify(this.plan); if (this.view3 && this.built3 === key() && this.floor3 === this.floor) return;
+    this.building = true;
     try {
-      const { mount3D } = await import(`./plan3d.js${VERSION}`);
-      if (token !== this.token) return;
-      const begin = this.next3 ?? {}; this.next3 = null; // с лестницы прогулка продолжается на другом этаже
-      // пропавшее в доме не рисуем, как и на планшете: оно в сводке «Связь с HA»
-      const live = (id) => !this._entity(id).lost, house = { ...this.plan, floors: this.plan.floors.map((f) => ({ ...f, devices: Object.fromEntries(Object.entries(f.devices).filter(([id]) => live(id))),
-        items: f.items.map((it) => { const o = { ...it }; if (o.motor && !live(o.motor)) delete o.motor; if (o.entity && !live(o.entity)) delete o.entity; return o; }),
-        fixtures: (f.fixtures || []).map((it) => { if (!it.entity || live(it.entity)) return it; const { entity, ...rest } = it; return rest; }) })) };
-      this.view3 = await mount3D(host, house, this.floor, {
-        hass: () => this.ctx.hass(),
-        name: (id) => this._entity(id).name,
-        role: (id) => this._entity(id).role,
-        lights: (id) => { const l = this.ctx.lamps?.(id) || []; return !l.length ? "" : l.length > 2 ? `включает ламп: ${l.length}` : `включает: ${l.map((x) => this._entity(x).name).join(", ")}`; },
-        roomName: (r) => this._roomName(r),
-        onFloor: (i, next) => {
-          this.floor = this.floorWas = i; this.sel = null;
-          if (next.alive || this.view3?.show(i)) return this._markFloor(); // этаж уже на экране
-          this.next3 = next; this.render();
+      do {
+        this.again3 = false; const host = this.el.querySelector(".view3d"), token = this.token || (this.token = {}), had = this.view3 && this.floor3 === this.floor ? this.view3.eye() : null;
+        const begin = this.next3 ?? had ?? { clean: !!this.edit3 }; this.next3 = null; // с лестницы прогулка продолжается на другом этаже, а после правки взгляд остаётся на месте
+        this.view3?.dispose(); this.view3 = null; const built = key(), floor = this.floor;
+        try {
+          const { mount3D } = await import(`./plan3d.js${VERSION}`); if (token !== this.token || !host) break;
+          const made = await mount3D(host, this._house3(), floor, this._api3(), begin);
+          if (token !== this.token) { made.dispose(); break; }
+          this.view3 = made; this.built3 = built; this.floor3 = floor;
+        } catch (err) { if (token === this.token) host.innerHTML = `<p style="color:#fff;padding:20px">3D не загрузился: ${esc(err?.message || err)}.</p>`; break; }
+      } while (this.again3 && this.view === "3d" && (this.built3 !== key() || this.floor3 !== this.floor));
+    } finally { this.building = false; }
+    if (this.view === "3d" && this.el.isConnected) { if (!this.view3 && this.again3) return this._build3(); this.view3?.mark(); }
+  }
+
+  /** Пропавшее в доме не рисуем, как и на планшете: оно в сводке «Связь с HA». */
+  _house3() {
+    const live = (id) => !this._entity(id).lost;
+    return structuredClone({ ...this.plan, floors: this.plan.floors.map((f) => ({ ...f, devices: Object.fromEntries(Object.entries(f.devices).filter(([id]) => live(id))),
+      items: f.items.map((it) => { const o = { ...it }; if (o.motor && !live(o.motor)) delete o.motor; if (o.entity && !live(o.entity)) delete o.entity; return o; }),
+      fixtures: (f.fixtures || []).map((it) => { if (!it.entity || live(it.entity)) return it; const { entity, ...rest } = it; return rest; }) })) });
+  }
+
+  _api3() {
+    return {
+      hass: () => this.ctx.hass(),
+      name: (id) => this._entity(id).name,
+      role: (id) => this._entity(id).role,
+      lights: (id) => { const l = this.ctx.lamps?.(id) || []; return !l.length ? "" : l.length > 2 ? `включает ламп: ${l.length}` : `включает: ${l.map((x) => this._entity(x).name).join(", ")}`; },
+      roomName: (r) => this._roomName(r),
+      onFloor: (i, next) => {
+        this.floor = this.floorWas = i; this.sel = null;
+        if (next.alive || this.view3?.show(i)) { this.floor3 = i; return this._markFloor(); } // этаж уже на экране
+        this.next3 = next; this.render();
+      },
+      edit: {
+        on: () => !!this.edit3, tool: () => this.tool, sel: () => this.sel,
+        at: (ref) => (ref.kind === "device" ? this.f.devices[ref.id] : ref.kind === "item" ? this.f.items[ref.id] : ref.kind === "fix" ? ((o) => (ref.body ? o?.more?.[ref.body - 1] : o))(this.f.fixtures[ref.id]) : null),
+        pick: (ref) => { this.el.getRootNode().activeElement?.blur?.(); this.sel = ref; this.naming = null; this._side3(); },
+        grab: (ref, p) => { this._grab(null, p, { dataset: { kind: ref.kind, id: ref.id, body: ref.body || 0 } }); this.drag.in3 = true; },
+        move: (p) => this._move(null, p),
+        drop: () => this._up(true),
+        put: (p) => {
+          if (this.tool === "fix") return this._putFix(p);
+          this.sel = null; this.naming = { q: "", area: { x: p.x, y: p.y, w: 0, h: 0 } }; this._side3(); const box = this.el.querySelector('[data-p="name"]'); box?.focus({ preventScroll: true }); if (window.matchMedia("(max-width:900px)").matches) box?.scrollIntoView({ block: "center" });
         },
-      }, begin);
-      if (token !== this.token) this._disposeView();
-    } catch (err) {
-      host.innerHTML = `<p style="color:#fff;padding:20px">3D не загрузился: ${esc(err?.message || err)}.</p>`;
-    }
+      },
+    };
+  }
+
+  // ---------- копии чертежа ----------
+  /** Копия на случай, если новое не понравится. Не получилось - работе это не мешает. */
+  _keep(plan, why) { return this.ctx.ws("copies", { action: "add", plan: JSON.parse(plan), why, auto: true }).catch(() => {}); }
+
+  async _openCopies() {
+    this.el.querySelector(".ask")?.remove(); this.ask = { focus: this.el.querySelector('[data-p="copies"]') }; this.sureOf = "";
+    this.el.insertAdjacentHTML("beforeend", `<div class="ask"><div role="dialog" aria-modal="true" aria-label="Копии чертежа"><b>Копии чертежа</b>
+      <p class="hint">Программа сама делает копию перед каждым сохранением и перед сборкой ИИ и хранит 20 последних. Свои копии остаются, пока вы их не удалите.</p>
+      <div class="bar"><input type="text" maxlength="80" data-p="copy-name" placeholder="Название, можно без него" aria-label="Название копии"><button data-p="copy-add" class="primary">Сохранить копию</button></div>
+      <div class="copies" data-role="copies"><p class="hint">Загружаю…</p></div><p class="hint" role="status" data-role="copy-said"></p>
+      <div class="bar"><button data-p="copy-close">Закрыть</button></div></div></div>`);
+    this.el.querySelector('[data-p="copy-close"]').focus({ preventScroll: true });
+    try { this.copies = (await this.ctx.ws("copies")).copies; this._listCopies(); } catch (err) { this._copySay("Список не загрузился: " + (err?.message || err)); }
+  }
+  _copySay(text) { const at = this.el.querySelector('[data-role="copy-said"]'); if (at) at.textContent = text; else { this.note = text; this.render(); } }
+  _when(c) { return new Date(c.at).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); }
+  _listCopies() {
+    const at = this.el.querySelector('[data-role="copies"]'); if (!at) return;
+    at.innerHTML = this.copies.map((c) => `<div class="copy"><span><b>${esc(c.name || this._when(c))}</b><small>${esc([c.name ? this._when(c) : c.why || "Своя копия", `комнат: ${c.rooms}`, `вещей: ${c.things}`, c.floors > 1 ? `этажей: ${c.floors}` : ""].filter(Boolean).join(" · "))}</small></span>
+      <span class="do">${this.sureOf === c.id ? `<button data-p="copy-drop" data-v="${esc(c.id)}" class="danger">Удалить навсегда</button><button data-p="copy-sure" data-v="">Оставить</button>` : `<button data-p="copy-see" data-v="${esc(c.id)}">Посмотреть</button><button data-p="copy-back" data-v="${esc(c.id)}">Вернуть</button><button data-p="copy-sure" data-v="${esc(c.id)}" class="danger">Удалить</button>`}</span></div>`).join("") || `<p class="hint">Копий пока нет. Первая появится, когда вы сохраните изменённый чертёж.</p>`;
+  }
+
+  async _copyClick(p, v) {
+    const one = this.copies?.find((c) => c.id === v);
+    if (p === "copies") return this._openCopies();
+    if (p === "copy-close") return this._closeAsk();
+    if (p === "copy-sure") { this.sureOf = v; this._listCopies(); return this.el.querySelector(v ? `[data-p="copy-drop"]` : '[data-p="copy-close"]')?.focus({ preventScroll: true }); }
+    if (p === "copy-list") { this._endPeek(); this.render(); return this._openCopies(); }
+    if (p === "copy-end") { this._endPeek(); return this.render(); }
+    if (p === "copy-use") { const { plan, title } = this.peek; this._endPeek(); return this._takeCopy(plan, title); }
+    if (this.copyBusy) return; this.copyBusy = true;
+    try {
+      if (p === "copy-add") {
+        const box = this.el.querySelector('[data-p="copy-name"]'); this.copies = (await this.ctx.ws("copies", { action: "add", plan: JSON.parse(JSON.stringify(this.peek?.draft || this.plan)), name: box.value.trim() })).copies; box.value = ""; this._listCopies(); this._copySay("Копия сохранена");
+      } else if (p === "copy-drop") { this.copies = (await this.ctx.ws("copies", { action: "delete", copy: v })).copies; this.sureOf = ""; this._listCopies(); this._copySay("Копия удалена"); }
+      else {
+        const { plan } = await this.ctx.ws("copies", { action: "get", copy: v }), title = one.name || this._when(one); this._closeAsk();
+        if (p === "copy-back") this._takeCopy(plan, title); else this._startPeek(plan, title);
+      }
+    } catch (err) { this._copySay("Не получилось: " + (err?.message || err)); } finally { this.copyBusy = false; }
+  }
+
+  /** Показываем копию вместо черновика; черновик ждёт рядом нетронутым. */
+  _startPeek(plan, title) {
+    this._endPeek(); this.peek = { plan: structuredClone(plan), title, draft: this.plan, floor: this.floor, tool: this.tool };
+    this.plan = structuredClone(plan); this._stamp(); this.floor = Math.min(this.floor, this.plan.floors.length - 1); this.edit3 = false; this.tool = "move"; this.sel = this.naming = this.poly = this.drag = null; this.fitted = false; if (this.view === "3d") this._frame3(); this.render();
+  }
+  _endPeek() { if (!this.peek) return; const { draft, floor, tool } = this.peek; this.peek = null; this.plan = draft; this.floor = this.floorWas = floor; this.tool = tool; this.sel = this.drag = null; this.fitted = false; }
+  /** Копия становится черновиком. То, что было на экране, уходит в копии и в «Отменить». */
+  _takeCopy(plan, title) {
+    this._keep(JSON.stringify(this.plan), "Перед возвратом копии"); this.backTo(plan, `Вернули копию «${title}». Нажмите «Сохранить», и она появится на планшете`);
+  }
+  backTo(plan, note = "") { this._endPeek(); this.plan = structuredClone(plan); this.floor = Math.min(this.floor, this.plan.floors.length - 1); this.sel = this.naming = this.poly = this.drag = null; this.fitted = false; this._changed(note); }
+
+  _peekBar() {
+    return `<div class="bar peekbar">${this.plan.floors.length > 1 ? this.plan.floors.map((f, i) => `<button data-p="floor" data-v="${i}" class="${i === this.floor ? "on" : ""}">${esc(f.name)}</button>`).join("") : ""}<b>Копия «${esc(this.peek.title)}»</b><span class="gap"></span>
+      <button data-p="view">${this.view === "2d" ? "Показать 3D" : "К чертежу"}</button><button data-p="copy-list">К списку</button><button data-p="copy-end">Закрыть</button><button data-p="copy-use" class="primary">Вернуть эту копию</button></div>`;
+  }
+  _peekBox() {
+    const f = this.f; return `<b>${esc(f.name)}</b><p class="hint">Ваш нынешний чертёж не изменился. Закройте копию, чтобы вернуться к нему.</p>${f.rooms.map((r) => `<div class="dev"><span>${esc(this._roomName(r))}</span><span>${metres(Math.round(G.area(r) * 10) / 10)} м²</span></div>`).join("")}`;
   }
 
   _disposeView() {
     this.token = null;
     this.view3?.dispose();
-    this.view3 = null;
+    this.view3 = null; this.built3 = null;
   }
 
   dispose() {

@@ -20,7 +20,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 
-from . import photos, websocket_api
+from . import copies, photos, websocket_api
 from .const import (
     BACKGROUND_URL_PATH,
     DOMAIN,
@@ -100,6 +100,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN]["view_registered"] = True
     _async_register_web(hass)
     photos.async_register(hass)
+    copies.async_register(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _async_register_services(hass, store)

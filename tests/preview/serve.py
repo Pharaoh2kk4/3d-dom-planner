@@ -8,6 +8,7 @@
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from html import escape
 from pathlib import Path
@@ -23,10 +24,11 @@ CSP = "; ".join(re.findall(r'^            "([a-z-]+-src [^"]+|base-uri [^"]+)",$
 
 # фото комнат и страница для ИИ: списки и ключи настоящие, снимки лежат в памяти стенда
 sys.path.insert(0, str(CODE))
+from copies_data import brief, change_copies, found  # noqa: E402
 from photos_data import AiDesk, change_photos  # noqa: E402
 
 PAGE = re.search(r'_PAGE = """(.*?)"""', (CODE / "photos.py").read_text(encoding="utf-8"), re.S)[1]
-DESK, PHOTOS, FILES = AiDesk(), {}, {}
+DESK, PHOTOS, FILES, COPIES = AiDesk(), {}, {}, []
 
 
 SNOW = "".join(
@@ -84,6 +86,13 @@ class Handler(SimpleHTTPRequestHandler):
                     PHOTOS.clear()
                     PHOTOS.update(new)
                 return self.reply({"photos": PHOTOS})
+            if url.path == "/fake/copies":
+                msg = json.loads(data)
+                if msg.get("action") == "get":
+                    return self.reply({"plan": found(COPIES, msg["copy"])["plan"]})
+                if msg.get("action") in ("add", "delete"):
+                    COPIES[:] = change_copies(COPIES, {**msg, "id": msg.get("copy") or uuid4().hex, "now": datetime.now(timezone.utc).isoformat()})
+                return self.reply({"copies": brief(COPIES)})
             if url.path == "/fake/ai":
                 msg = json.loads(data)
                 if msg["action"] == "open":

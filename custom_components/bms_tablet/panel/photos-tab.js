@@ -107,7 +107,7 @@ export class PhotosTab {
 
   // ---------- снимки ----------
   /** Снимок с сервера: он закрыт входом, поэтому через fetch. */
-  async _blob(id) { const res = await this.ctx.fetch(`/api/bms_tablet/photo/${id}`); if (!res.ok) throw new Error("Фото не загрузилось"); return res.blob(); }
+  async _blob(id) { const res = await this.ctx.fetch(`/api/bms_tablet/photo/${id}`, { cache: "no-store" }); if (!res.ok) throw new Error("Фото не загрузилось"); return res.blob(); }
   async _paint() {
     if (this.painting) { this.again = true; return; } this.painting = true;
     do {
@@ -165,7 +165,7 @@ export class PhotosTab {
 
   async _apply(text) {
     const asked = this.asked || { kind: this.kind, ids: this._rooms().filter((r) => this.picked.has(r.id)).map((r) => r.id), floor: this.plan.floor }; this.plan.floor = asked.floor;
-    const got = this.plan.applyAnswer(text, asked.kind, asked.ids); this.done = { kind: asked.kind, lines: got.lines, missing: got.missing };
+    const got = this.plan.applyAnswer(text, asked.kind, asked.ids); this.done = { kind: asked.kind, lines: got.lines, missing: got.missing, before: got.before };
     if (asked.kind === "check" || asked.kind === "detail") for (const [room, missing] of Object.entries(got.missing)) { try { this.photos = (await this.ctx.ws("photos", { change: { action: "result", room, missing } })).photos; } catch { /* список останется в отчёте ниже */ } if (missing.length) this.open.add(room); }
     this.draw(); this._h("result").scrollIntoView({ block: "nearest" });
   }
@@ -200,13 +200,13 @@ export class PhotosTab {
     else if (act === "floor") { this.plan.floor = +v; this.picked = null; this.draw(); }
     else if (act === "toggle") { if (!this.open.delete(room)) this.open.add(room); this.draw(); }
     else if (act === "add") this._choose(room, v);
-    else if (act === "del") { if (window.confirm("Удалить это фото? Вернуть его будет нельзя.")) this._edit({ action: "delete", room, id: v }); }
+    else if (act === "del") { if (window.confirm("Удалить это фото? Вернуть его будет нельзя.")) { this.thumbs.delete(v); this._edit({ action: "delete", room, id: v }); } }
     else if (act === "drop-lost") { const all = this.plan.photoRooms(), ids = Object.keys(this.photos).filter((id) => !all.some((r) => r.id === id)); if (window.confirm("Удалить фото комнат, которых нет на чертеже? Вернуть их будет нельзя.")) for (const id of ids) await this._edit({ action: "clear", room: id }); }
     else if (act === "zoom") { try { const url = URL.createObjectURL(await this._blob(v)); this.el.insertAdjacentHTML("beforeend", `<button class="big" aria-label="Закрыть фото"><img alt="Фото крупно" src="${url}"></button>`); this.el.lastElementChild.focus(); } catch (err) { this.error = err.message; this.draw(); } }
     else if (act === "sheets") this._sheets().catch((err) => this.box.say("error", err.message));
     else if (act === "see") this.ctx.openPlan(v);
     else if (act === "keep") { await this.plan._save(); this.draw(); }
-    else if (act === "undo") { this.plan.undo(); this.done = null; this.draw(); }
+    else if (act === "undo") { this.plan.backTo(JSON.parse(this.done.before), "Вернули чертёж, каким он был до ответа ИИ"); this.done = null; this.draw(); }
   }
   _change(e) {
     const t = e.target, act = t.dataset.h, room = t.closest("[data-room]")?.dataset.room;

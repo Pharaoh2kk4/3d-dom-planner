@@ -157,11 +157,14 @@ const STYLE = `
   .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
   .search { flex: 1; min-width: 220px; }
 
-  input[type=text], input[type=search], input[type=number], select {
+  input[type=text], input[type=search], input[type=number], input:not([type]), select {
     font: inherit; padding: 9px 12px; border-radius: 10px; width: 100%; box-sizing: border-box;
     border: 1px solid var(--divider-color); background: var(--card-background-color);
     color: var(--primary-text-color); }
   select { width: auto; }
+  input[type=checkbox] { accent-color: var(--primary-color); }
+  input[type=file] { font: inherit; font-size: 13px; color: var(--secondary-text-color); max-width: 100%; }
+  input[type=file]::file-selector-button { font: inherit; padding: 7px 12px; margin-right: 8px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); cursor: pointer; }
   input[type=range] { width: 210px; vertical-align: middle; accent-color: var(--primary-color); }
 
   .card { border: 1px solid var(--divider-color); border-radius: 16px; margin-bottom: 12px;
@@ -234,7 +237,8 @@ class BmsTabletEditor extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (this._tab === "plan") this._plan?.hear();
+    const scheme = hass.themes?.darkMode === false ? "light" : hass.themes?.darkMode ? "dark" : ""; if (this.style.colorScheme !== scheme) this.style.colorScheme = scheme; // галочки и полосы прокрутки в цвет темы
+    if (this._tab === "plan") this._plan?.hear(); else if (this._tab === "rooms") this._checks?.hear();
     if (!this._booted) {
       this._booted = true;
       this._reload();
@@ -406,7 +410,7 @@ class BmsTabletEditor extends HTMLElement {
     this._bind();
     this._restoreFocus();
     if (this._tab === "plan") this._mountPlan().catch((err) => { const host = this.shadowRoot.getElementById("plan-host"); if (host) host.textContent = "Редактор плана не загрузился: " + (err?.message || err); });
-    else this._plan?._disposeView();
+    else { this._plan?._endPeek(); this._plan?._disposeView(); }
     if (this._tab === "backgrounds") { this._mountPart("photos-host", "_photos", this._photoRoom); this._photoRoom = null; } else this._photoSeen = false;
     if (this._tab === "rooms" && !this._search) this._mountPart("check-host", "_checks");
   }

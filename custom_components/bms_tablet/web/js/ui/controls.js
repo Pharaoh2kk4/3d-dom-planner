@@ -3,10 +3,10 @@
 // CurtainControl.kt, VentilationControl.kt и ZoneGroup из PremiumHome.kt.
 
 import { h, icon } from './dom.js';
-import { press, group, group as group_, tiles, tile, lamp, actionButton, holdButton, lightIcon, equipmentIcon, configured } from './components.js';
+import { press, group, group as group_, tiles, tile, lamp, actionButton, holdButton, lightIcon, equipmentIcon, configured, isVital } from './components.js';
 import { availableModes, HVAC, speedSteps, hasSpeed, speedLabel } from '../model/devices.js';
 import { formatTemp, plural, climateGroupState, climateGroupPower } from '../model/summary.js';
-import { isGateCover } from '../model/navigation.js';
+import { isGateCover, isCurtain } from '../model/navigation.js';
 
 /** Карточка света и тумблеров одной подзоны (ZoneGroup). Лампочка в углу — весь свет карточки. */
 export function zoneGroup(title, lights, toggles, { perRow, full, key, ctx }) {
@@ -24,12 +24,12 @@ export function zoneGroup(title, lights, toggles, { perRow, full, key, ctx }) {
   }
   const items = [
     ...lights.map((l) => tile({
-      title: l.name, iconName: configured(l.icon, lightIcon(l.name)), on: l.isOn, available: l.available,
+      title: l.name, iconName: configured(l.icon, lightIcon(l.name, l.id)), on: l.isOn, available: l.available,
       act: { type: 'LightSet', id: l.id, on: !l.isOn }, light: true, key: l.id, live: ctx.live, percent: l.brightness, tune: l.tune ? l.id : null,
     })),
     ...simple.map((t) => t.kind === 'FAN' ? fanTile(title, t, ctx) : tile({
       title: t.name, iconName: configured(t.icon, equipmentIcon(t)), on: t.isOn, available: t.available,
-      act: { type: 'ToggleSet', id: t.id, on: !t.isOn }, key: t.id, live: ctx.live,
+      act: { type: 'ToggleSet', id: t.id, on: !t.isOn }, key: t.id, live: ctx.live, hold: t.isOn && t.available && isVital(t.id, t.name),
     })),
   ];
   return group(title, { action, key, full },
@@ -56,7 +56,7 @@ export function irrigationCard(zones, { perRow, full, key, ctx }) {
 export function equipmentCard(devices, { perRow, full, key, ctx }) {
   return group('Оборудование', { key, full }, tiles(perRow, devices.map((d) => tile({
     title: d.name, iconName: configured(d.icon, equipmentIcon(d)), on: d.isOn, available: d.available,
-    act: { type: 'ToggleSet', id: d.id, on: !d.isOn }, key: d.id, live: ctx.live,
+    act: { type: 'ToggleSet', id: d.id, on: !d.isOn }, key: d.id, live: ctx.live, hold: d.isOn && d.available && isVital(d.id, d.name),
   }))));
 }
 
@@ -238,21 +238,24 @@ export function coverCard(device, { key, ctx }) {
           : device.position != null ? `Открыто · ${device.position}%` : 'Положение неизвестно';
     return group(device.name, { key },
       h('div.cover-state', icon(configured(device.icon, 'premium_gate')), h('span.s', state)),
-      holdButton('Открыть / Стоп / Закрыть', {
+      windowView(device),
+      // привод ворот работает от одной кнопки: пишем только то, что она сделает сейчас
+      holdButton(`Держите, чтобы ${device.isOpening || device.isClosing ? 'остановить' : device.position === 0 ? 'открыть' : device.position === 100 ? 'закрыть' : 'сдвинуть'}`, {
         iconName: 'premium_gate', enabled: live && !cooling,
         act: { type: 'Cover', id: device.id, command: 'toggle', gate: true },
       }));
   }
+  const moving = device.isOpening || device.isClosing;
   const state = !device.available ? 'Недоступно' : device.isOpening ? 'Открывается' : device.isClosing ? 'Закрывается'
     : device.position == null ? 'Положение неизвестно' : device.position === 0 ? 'Закрыто'
       : device.position === 100 ? 'Открыто' : `Открыто · ${device.position}%`;
   return group(device.name, { key },
-    h('div.cover-state', icon(configured(device.icon, 'ic_curtain')), h('span.s', state)),
-    rail(device),
-    h('div.cover-buttons', ['open', 'stop', 'close'].map((command) => press('', {
+    h('div.cover-state', icon(configured(device.icon, isCurtain(device) ? 'ic_curtain' : !device.available || (device.position == null && !moving) ? 'ic_door' : device.position === 0 && !moving ? 'ic_lock' : 'ic_lock_open')), h('span.s', state)),
+    windowView(device),
+    h('div.cover-buttons', { class: isCurtain(device) ? '' : 'words' }, ['open', 'stop', 'close'].map((command) => press('', {
       enabled: live, act: { type: 'Cover', id: device.id, command },
       label: `${COMMAND_RU[command]} ${device.name}`,
-    }, curtainIcon(command, device.direction)))));
+    }, isCurtain(device) || command === 'stop' ? curtainIcon(command, wayOf(device)) : h('span', COMMAND_RU[command]))))); // стрелки понятны у штор, у двери - слова
 }
 
 const COMMAND_RU = { open: 'Открыть', stop: 'Стоп', close: 'Закрыть' };
@@ -267,27 +270,47 @@ export function coverGroupCard(group, { key, ctx }) {
   const head = h('div.cover-group-all', ['open', 'close'].map((command) => {
     const acts = all(command === 'open');
     return press('btn-icon', { enabled: ctx.live && acts.length > 0, act: acts.length ? { batch: acts } : null,
-      label: `${COMMAND_RU[command]} все · ${group.title}` }, curtainIcon(command, 'center'));
+      label: `${COMMAND_RU[command]} все · ${group.title}` }, curtainIcon(command, group.rows.every((r) => liftKind(r.device)) ? 'up' : 'center'));
   }));
-  return group_(group.title, { key, action: head }, ...group.rows.map(({ label, device }) => {
+  return group_(group.title, { key, action: head, cls: 'cover-list' }, ...group.rows.map(({ label, device }) => {
     const live = device.available && ctx.live;
     return h('div.cover-row', { 'data-key': device.id, class: device.available ? '' : 'off-line' },
-      h('span.n', label, h('small', coverState(device))),
+      windowView(device), h('span.n', label, h('small', coverState(device))),
       ...['open', 'stop', 'close'].map((command) => press('', { enabled: live, act: { type: 'Cover', id: device.id, command },
-        label: `${COMMAND_RU[command]} ${device.name}` }, curtainIcon(command, device.direction))));
+        label: `${COMMAND_RU[command]} ${device.name}` }, curtainIcon(command, wayOf(device)))));
   }));
 }
 
-/** Золото — ткань: закрыто — вся планка, открыто — зазор. */
-function rail(device) {
-  const segments = [];
-  if (device.position != null && device.available) {
-    const fabric = 100 - Math.max(0, Math.min(100, device.position));
-    if (device.direction === 'left_to_right') segments.push(h('i', { style: `right:0;width:${fabric}%` }));
-    else if (device.direction === 'right_to_left') segments.push(h('i', { style: `left:0;width:${fabric}%` }));
-    else segments.push(h('i', { style: `left:0;width:${fabric / 2}%` }), h('i', { style: `right:0;width:${fabric / 2}%` }));
-  }
-  return h('div.rail', { role: 'img', 'aria-label': device.position != null ? `Открыто на ${device.position} процентов` : 'Положение неизвестно' }, segments);
+/** Жалюзи, рулонные и рольставни ходят вверх и вниз, остальные шторы - в стороны. */
+const liftKind = (d) => {
+  const name = `${d.name} ${d.id}`.toLowerCase(); if (!isCurtain(d)) return '';
+  if (/рулон|roller/.test(name) || (d.deviceClass === 'shade' && !/жалюзи/.test(name))) return 'roll';
+  return ['blind', 'shutter'].includes(d.deviceClass) || /жалюзи|ролет|рольстав|blind|shade|shutter/.test(name) ? 'lift' : '';
+};
+const wayOf = (d) => (liftKind(d) ? 'up' : d.direction);
+
+/**
+ * Рисунок окна: шторы разъезжаются складками, жалюзи и рулонные поднимаются, дверь и створка поворачиваются.
+ * Привод без положения в HA говорит только «едет»: тогда рисунок сам идёт к концу хода.
+ */
+function windowView(device) {
+  const name = `${device.name} ${device.id}`.toLowerCase(), at = !device.available ? null : device.position ?? (device.isOpening ? 100 : device.isClosing ? 0 : null);
+  const open = Math.max(0, Math.min(100, at)) / 100, moving = device.isOpening || device.isClosing;
+  const kind = isGateCover(device) ? (device.deviceClass === 'garage' || /гараж|garage/.test(name) ? 'garage' : 'gate') : !isCurtain(device) ? 'leaf' : liftKind(device) || 'drape';
+  // состояние неизвестно: не рисуем ни открытое, ни закрытое
+  if (at == null) return h('div.window.unknown', { role: 'img', 'aria-label': 'Положение неизвестно' }, icon(device.available ? 'help' : 'ic_nolink'), h('span', device.available ? 'Положение неизвестно' : 'Нет связи'));
+  const cls = [kind, moving && 'moving', /тюль|tulle|sheer/.test(name) && 'sheer', kind === 'leaf' && /окн|window|форточ|фрамуг/.test(name) && 'sash'].filter(Boolean).join(' ');
+  // собранная ткань не исчезает: сбоку остаётся пачка складок
+  const cloth = (side, least) => h('i.' + side, { style: `transform:${kind === 'lift' ? 'scaleY' : 'scaleX'}(${(least + (1 - least) * (1 - open)).toFixed(3)})` }, h('b'));
+  const parts = kind === 'leaf' ? [h('i.door', { style: `transform:rotateY(${(-78 * open).toFixed(1)}deg)` }, h('b'))]
+    : kind === 'gate' ? [h('i.gate', { style: `transform:translateX(${(-90 * open).toFixed(1)}%)` }, h('b'))]
+      : kind === 'garage' ? [h('i.gate', { style: `transform:translateY(${(-88 * open).toFixed(1)}%)` }, h('b'))]
+      : kind === 'lift' ? [cloth('top', 0.09)]
+      : kind === 'roll' ? [h('i.top', { style: `transform:translateY(${(-93 * open).toFixed(1)}%)` }, h('b'))]
+      : device.direction === 'left_to_right' ? [cloth('right whole', 0.13)] : device.direction === 'right_to_left' ? [cloth('left whole', 0.13)]
+        : [cloth('left', 0.2), cloth('right', 0.2)];
+  return h('div.window', { class: cls, role: 'img', 'aria-label': `Открыто на ${Math.round(open * 100)} процентов` },
+    h('div.view', { style: `opacity:${(0.45 + 0.55 * open).toFixed(2)}` }), parts, kind === 'leaf' ? null : kind === 'gate' || kind === 'garage' ? h('div.posts') : h('div.rod'));
 }
 
 function curtainIcon(command, direction) {
@@ -300,7 +323,8 @@ function curtainIcon(command, direction) {
   if (command === 'stop') body = '<rect x="11.5" y="11.5" width="11" height="11" fill="currentColor"/>';
   else {
     const open = command === 'open';
-    if (direction === 'left_to_right') body = arrow(6, 28, open);
+    if (direction === 'up') body = `<g transform="rotate(90 17 17)">${arrow(8, 26, !open)}</g>`;
+    else if (direction === 'left_to_right') body = arrow(6, 28, open);
     else if (direction === 'right_to_left') body = arrow(6, 28, !open);
     else body = arrow(2, 14, !open) + arrow(20, 32, open);
   }

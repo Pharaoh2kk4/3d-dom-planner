@@ -20,6 +20,7 @@
  *   temp(room)      - температура в комнате; без этого берётся датчик с плана
  *   env()           - {time, sky}: время суток и погода вручную, без них берутся из Home Assistant
  *   onChange()      - вошли в комнату, вышли, начали или закончили прогулку
+ *   edit            - правка в 3D, есть только в редакторе: см. edit3d.js
  *
  * start и set() - {mode, labels, clean, low, top, heat, walk}:
  *   mode   - какие метки: "all" (для редактора), "over", "light", "devices", "openings"
@@ -65,6 +66,7 @@ const CSS = `
 @media(prefers-reduced-motion:reduce){.p3 .p3-alarm{animation:none}}
 .p3 .p3-room{padding:7px 13px;border-radius:99px;font-weight:600}
 .p3 .p3-room b{color:#e0c79c}
+@media(max-height:500px){.p3 .p3-room{padding:4px 9px;font-size:12px}}
 .p3 .p3-dot{width:36px;height:36px;padding:0;justify-content:center;border-radius:50%}
 .p3 .p3-card{padding:7px 13px 7px 9px;text-align:left;min-height:44px}
 .p3 .p3-chip{padding:5px 11px 5px 8px;min-height:36px;border-radius:12px;font-size:13px}
@@ -103,13 +105,13 @@ const CSS = `
 let studio = null;
 
 async function loadStudio() {
-  const [THREE, orbit, rounded, style, furniture, icons, brushes, outside, fixes] = await Promise.all([
+  const [THREE, orbit, rounded, style, furniture, icons, brushes, outside, fixes, hands] = await Promise.all([
     import("./vendor/three.module.min.js"), import("./vendor/OrbitControls.js"), import("./vendor/RoundedBoxGeometry.js"),
     import(`./house-style.js${VERSION}`), import(`./furniture.js${VERSION}`), import(`./icons3d.js${VERSION}`),
-    import(`./town-kit.js${VERSION}`), import(`./around.js${VERSION}`), import(`./fix3d.js${VERSION}`),
+    import(`./town-kit.js${VERSION}`), import(`./around.js${VERSION}`), import(`./fix3d.js${VERSION}`), import(`./edit3d.js${VERSION}`),
   ]);
   const S = style.houseStyle(THREE, rounded.RoundedBoxGeometry, { aniso: 8 });
-  return { THREE, OrbitControls: orbit.OrbitControls, S, furniture, k: furniture.kit(THREE, S), ICONS: icons.ICONS, iconFor: icons.iconFor, lights: lampSet(THREE), town: brushes.townKit({ THREE, S, lampShader }), surround: outside.surround, engineering: fixes.engineering, gpu: null, idle: 0 };
+  return { THREE, OrbitControls: orbit.OrbitControls, S, furniture, k: furniture.kit(THREE, S), ICONS: icons.ICONS, iconFor: icons.iconFor, lights: lampSet(THREE), town: brushes.townKit({ THREE, S, lampShader }), surround: outside.surround, engineering: fixes.engineering, editing: hands.editing, gpu: null, idle: 0 };
 }
 
 /** Лампы считаем сами: список горящих плюс карта «какая комната в этой точке». У каждого этажа набор свой, перед кадром он передаётся материалам. */
@@ -264,10 +266,10 @@ export async function mount3D(host, plan, floorIndex, api, start = {}) {
   await storey(host, plan, floorIndex, api, start, kin);
   return {
     dispose() { kin.dead = true; kin.all.forEach((s) => s.release()); },
-    enterRoom: (i) => kin.now.enterRoom(i), exitRoom: () => kin.now.exitRoom(), walk: () => kin.now.walk(), set: (next) => kin.now.set(next), tell: (...a) => kin.now.tell(...a),
+    enterRoom: (i, id) => kin.now.enterRoom(i, id), exitRoom: () => kin.now.exitRoom(), walk: () => kin.now.walk(), set: (next) => kin.now.set(next), tell: (...a) => kin.now.tell(...a),
     /** Показать другой этаж без новой постройки. false - он ещё не построен. */
     show: (i) => kin.now.show(i),
-    get room() { return kin.now.room; }, get walking() { return kin.now.walking; }, get only() { return kin.now.only; }, get warmth() { return kin.now.warmth; }, get motors() { return kin.now.motors; }, get scenic() { return kin.now.scenic; }, get _() { return { ...kin.now._, kin }; },
+    get room() { return kin.now.room; }, get walking() { return kin.now.walking; }, get only() { return kin.now.only; }, get warmth() { return kin.now.warmth; }, get motors() { return kin.now.motors; }, eye: () => kin.now.eye(), mark: () => kin.now.mark(), get scenic() { return kin.now.scenic; }, get _() { return { ...kin.now._, kin }; },
   };
 }
 
@@ -651,10 +653,11 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     const size = new THREE.Box3().setFromObject(g.clone()), c = size.getCenter(V3(0, 0, 0)), s = size.getSize(V3(0, 0, 0)), turned = Math.abs(Math.sin(g.rotation.y)) > 0.7;
     return { w: Math.max(0.28, turned ? s.z : s.x) / g.scale.x, h: Math.max(0.28, s.y) / g.scale.y, d: Math.max(0.2, turned ? s.x : s.z) / g.scale.z, y: (c.y - g.position.y) / g.scale.y, z: c.sub(g.position).applyAxisAngle(V3(0, 1, 0), -g.rotation.y).z / g.scale.z };
   };
+  const bodies3 = new Map(); // номер предмета на чертеже -> его модель: за неё берутся в правке
   const linked = []; // нарисованная техника, за которой стоит прибор из Home Assistant
   floor.items.forEach((it, n) => {
     if (OPENING[it.type] || it.type === "stairs" || !furniture.FURNITURE[it.type]) return;
-    const b = furniture.build(k, it.type, it.type === "fridge" ? { ...it, look: { ...hinges(it, roomOf(it)), ...it.look } } : it), base = furniture.sizeLimits(it.type), fw = base.w0; if (!b.exact) b.group.scale.set((it.w || fw) / (b.width || fw), (it.look?.h || base.h0) / base.h0, (it.d || base.d0) / base.d0); if (b.wall && it.w) b.wall.scale.x = it.w / fw;
+    const b = furniture.build(k, it.type, it.type === "fridge" ? { ...it, look: { ...hinges(it, roomOf(it)), ...it.look } } : it), base = furniture.sizeLimits(it.type), fw = base.w0; if (!b.exact) b.group.scale.set((it.w || fw) / (b.width || fw), (it.look?.h || base.h0) / base.h0, (it.d || base.d0) / base.d0); if (b.wall && it.w) b.wall.scale.x = it.w / fw; bodies3.set(n, b.group);
     const outside = !cellar && roomOf(it) < 0;
     if (["tv", "ac", "radiator"].includes(it.type)) { // обычный, не умный: висит там же, где и умный
       const i = roomOf(it), wall = (i >= 0 ? nearWall(rooms[i], it, lookOf(it.rot)) : outerWall(it)) || (i >= 0 ? nearWall(rooms[i], it) : null), g = b.group; if (!wall) return;
@@ -1026,7 +1029,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
       const c = local2(g, model === "sconce" ? 0.1 : 0), lo = model === "sconce" ? furniture.MOUNTED.sconce : 1.2, hi = model === "sconce" ? 1.55 : 1.2; d.lamp = { kind: model, room: i, x: c.x, z: c.z, far: 5, pools: new THREE.Group(), mat: null, src: [{ x: c.x, z: c.z, lo, hi }], halos: [] }; halo(d.lamp, 0.7, c.x, hi, c.z);
     }
     if (model === "tv") { const c = local2(g, 0.14); d.shine = { x: c.x, z: c.z, lo: lift + 0.37, hi: 0.8 + 0.37 }; } // включённый экран тоже светит в комнату
-    if ((model === "radiator" || model === "convector") && i >= 0) { const spot = besideDoor(i); if (spot) thermostat(d, spot); }
+    if ((model === "radiator" || model === "convector") && i >= 0) { const spot = besideDoor(i); if (spot) { const { at, high: up } = d; thermostat(d, spot); d.at = at; d.high = up; } } // подпись у самого радиатора, а не у термостата на другой стене
     const box = gauge(g); addFlaps(b, `${floor.name}|${id}`); d.flaps = b.flaps; touch(d, g, box);
   }
   boards.forEach(wire);
@@ -1219,14 +1222,16 @@ async function storey(host, plan, floorIndex, api, start, kin) {
 
   function refreshLight() {
     const t = DAY[part], night = part === "night", indoors = aside || inRoom >= 0, dim = cellar ? (indoor() ? 0.4 : 0.65) : indoor() ? 0.1 : 0.42, level = cellar ? 0 : { dawn: 0.6, day: 1, dusk: 0.5 }[part] || 0.05;
-    const sun01 = daylight(); sun01.forEach((v, i) => { seen[i].to = dim + (1 - dim) * v; });
+    const sun01 = daylight(); if (api.edit?.on()) sun01.fill(1); sun01.forEach((v, i) => { seen[i].to = dim + (1 - dim) * v; });
     // лампа днём почти не видна, но за закрытыми шторами светит как вечером
     const strong = (i) => (cellar ? 1.5 : i < 0 ? t.lamp : DAY.night.lamp + (t.lamp - DAY.night.lamp) * seen[i].to);
     if (cellar) { scene.background.set(0x0c1019); sky.color.set(0x8fa8e0); sky.groundColor.set(0x1c2418); sky.intensity = 0.16; sun.color.set(0xb4c8ff); sun.intensity = 0.12; sun.position.set(mid.x - 6, 16, mid.y + 8); exposure = 0.85; }
     else {
+      // под тучами закат не красит снег и землю: свет почти серый
+      const grey = part === "dusk" || part === "dawn" ? Math.min(0.9, cloudy * 1.1) : 0;
       scene.background.set(t.bg).lerp(base.set(night ? 0x151a22 : 0x8b95a3), cloudy);
-      sky.color.set(t.hs); sky.groundColor.set((indoors || lofty()) && !night ? 0xb5aea4 : t.hg); sky.intensity = t.h * (1 - cloudy * 0.12) * (indoors && !night ? 1.9 : 1);
-      sun.color.set(t.sc); sun.intensity = t.s * (1 - cloudy * 0.8); sun.position.set(mid.x + t.pos[0], t.pos[1], mid.y + t.pos[2]).sub(sun.target.position).setLength(30).add(sun.target.position); exposure = t.ex;
+      sky.color.set(t.hs).lerp(base.set(0xc3cde0), grey); sky.groundColor.set((indoors || lofty()) && !night ? 0xb5aea4 : t.hg); sky.intensity = t.h * (1 - cloudy * 0.12) * (indoors && !night ? 1.9 : 1);
+      sun.color.set(t.sc).lerp(base.set(0xd4d6de), grey); sun.intensity = t.s * (1 - cloudy * 0.8); sun.position.set(mid.x + t.pos[0], t.pos[1], mid.y + t.pos[2]).sub(sun.target.position).setLength(30).add(sun.target.position); exposure = t.ex;
     }
     lights.skyEnv.value = (cellar ? 0.8 : { day: 1, dawn: 0.85, dusk: 0.8 }[part] || 0.65) * (1 - cloudy * 0.2);
     snowGround?.material.color.set(0xe8eef6).multiplyScalar({ night: 0.3, day: 1 }[part] ?? 0.62); // снег ночью синеватый и тёмный
@@ -1281,7 +1286,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     if (d.watch && d.flaps?.length) return d.flaps.at(-1).toggle();
     peek(d);
     if (d.lost || !can(d)) return tell(`${d.name}: ${d.text || "нет связи"}`); // датчик не включишь, но показания он скажет
-    if (!held && api.hold?.(d.id)) return tell("Держите кнопку секунду");
+    if (!held && api.hold?.(d.id)) return tell(d.role === "cover" || d.id.startsWith("valve.") ? "Держите кнопку секунду" : `${d.name}: держите кнопку секунду, чтобы выключить`);
     command(d, !d.on);
   }
   /** Команда уходит в Home Assistant. Не дошла или прибор не ответил - говорим, а не молчим. */
@@ -1301,11 +1306,13 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     const modes = states[d.id]?.attributes?.hvac_modes || [], mode = on ? [d.role === "ac" ? "cool" : "heat", ...modes.filter((m) => m !== "off")].find((m) => !modes.length || modes.includes(m)) : "off"; // иначе Home Assistant сам выберет режим, и кондиционер начнёт греть
     return callService.call(api.hass(), "climate", "set_hvac_mode", { entity_id: d.id, hvac_mode: mode });
   }
+  /** Число как на плитках: с запятой. */
+  const ru = (n) => String(n).replace(/^(-?\d+)\.(\d+)$/, "$1,$2");
   const words = (d, s) => {
     if (d.lost) return "Нет связи";
     if (s.state === "unknown" && (d.role === "cover" || d.role.startsWith("sensor_"))) return d.role === "cover" ? "Положение неизвестно" : "Нет данных";
     if (GUARD[d.role]) return GUARD[d.role][d.on ? 0 : 1] + (api.lights?.(d.id) ? ` · ${api.lights(d.id)}` : "");
-    if (d.role.startsWith("sensor_")) return `${s.state} ${s.attributes?.unit_of_measurement || ""}`;
+    if (d.role.startsWith("sensor_")) return `${ru(s.state)} ${s.attributes?.unit_of_measurement || ""}`;
     if (d.role === "camera") return opens(d) ? "Смотреть" : "На связи";
     if (d.role === "cover") return s.state === "opening" ? "Открывается" : s.state === "closing" ? "Закрывается" : d.position === 0 ? "Закрыто" : d.position === 100 ? "Открыто" : `Открыто на ${d.position}%`;
     if (d.lamp) return d.on ? (d.bright < 0.99 ? `Включено · ${Math.round(d.bright * 100)}%` : "Включено") : "Выключено";
@@ -1324,12 +1331,12 @@ async function storey(host, plan, floorIndex, api, start, kin) {
       const wasAt = d.position; d.position = d.lost ? d.position ?? 100 : s.state === "unknown" && a.current_position == null ? (d.placed ? d.position : 0) : a.current_position ?? (["closed", "off", "closing"].includes(s.state) ? 0 : 100); d.bright = a.brightness ? clamp(a.brightness / 255, 0.08, 1) : 1;
       d.color = a.rgb_color && /hs|rgb|xy/.test(a.color_mode || "") ? new THREE.Color().setRGB(...a.rgb_color.map((v) => v / 255), THREE.SRGBColorSpace) : null;
       const kelvin = api.kelvin?.(d.id) ?? (a.color_mode === "color_temp" ? a.color_temp_kelvin : null); if (kelvin) d.color = white(kelvin);
-      d.live.forEach((f) => f(d.on, d.bright)); d.text = words(d, s) + (d.id.startsWith("climate.") && d.on && a.temperature != null ? ` · ${targetOf(d)}°` : "") + (api.low?.(d.id) ? ` · ${api.low(d.id)}` : "");
-      d.screen?.(d.lost ? "--" : targetOf(d) != null ? `${Math.round(targetOf(d) * 10) / 10}°` : "", d.lost ? "нет связи" : !d.on ? "выкл." : a.hvac_action === "idle" ? "набрано" : { cool: "охлаждает", dry: "сушит", fan_only: "обдув" }[a.hvac_action === "heating" ? "" : s.state] || "греет");
+      d.live.forEach((f) => f(d.on, d.bright)); d.text = words(d, s) + (d.id.startsWith("climate.") && d.on && a.temperature != null ? ` · ${ru(targetOf(d))}°` : "") + (api.low?.(d.id) ? ` · ${api.low(d.id)}` : "");
+      d.screen?.(d.lost ? "--" : targetOf(d) != null ? `${ru(Math.round(targetOf(d) * 10) / 10)}°` : "", d.lost ? "нет связи" : !d.on ? "выкл." : a.hvac_action === "idle" ? "набрано" : { cool: "охлаждает", dry: "сушит", fan_only: "обдув" }[a.hvac_action === "heating" ? "" : s.state] || "греет");
       if (d.role === "cover") hear(d, s.state, wasAt); d.placed = true; if (d.motor) { d.on = d.position > 0; d.open(d.on); }
       if (d.senses && !d.lost && s.state !== "unknown") d.senses.open = d.on ? d.senses.wide : d.senses.wide === true ? false : 0;
     }
-    const env = api.env?.(), p = dayPart(states, env), sky = outdoors(states, env), place = env?.place || "forest", tag = p + sky.cloudy + sky.falls;
+    const env = api.env?.(), bright = !!api.edit?.on(), p = bright ? "day" : dayPart(states, env), sky = bright ? { cloudy: 0, falls: "" } : outdoors(states, env), place = env?.place || "forest", tag = p + sky.cloudy + sky.falls + bright; // правят всегда при дневном свете
     if (scenic && place !== setting && !settling) { settle(place); changed = true; }
     if (tag !== seenEnv) { seenEnv = tag; part = p; cloudy = sky.cloudy; setFall(sky.falls); changed = true; }
     if (warmUp()) changed = true;
@@ -1366,7 +1373,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     const above = view.top && !compact, upright = W / Hh < 0.9, wide = high.x - low.x >= high.y - low.y, high3 = lofty() && !above, polar = above ? 0.02 : (upright ? 0.55 : 0.68) + (high3 ? 0.2 : 0), az = above ? (upright === wide ? Math.PI / 2 : 0) : (upright === wide ? 1.25 : 0) + 0.32;
     const dir = new THREE.Vector3().setFromSphericalCoords(1, polar, az), t = V3(mid.x, 0, mid.y), q = V3(0, 0, 0), [top, side] = compact ? [12, 12] : api.margin?.() || [34, 26]; // место под кнопками
     const pts = [low.x - 0.25, high.x + 0.25].flatMap((x) => [low.y - 0.25, high.y + 0.25].flatMap((z) => [0, H].map((y) => V3(x, y, z))));
-    if (!compact && !above && !high3) for (const c of parkedAt) pts.push(...[c.x1, c.x2].flatMap((x) => [c.y1, c.y2].map((z) => V3(x, 0.6, z)))); // машина во дворе тоже в кадре
+    if (!compact && !above && !high3 && Hh > 500) for (const c of parkedAt) pts.push(...[c.x1, c.x2].flatMap((x) => [c.y1, c.y2].map((z) => V3(x, 0.6, z)))); // машина во дворе тоже в кадре
     probe.aspect = W / Hh; probe.updateProjectionMatrix();
     const look = (dist) => { probe.position.copy(dir).multiplyScalar(dist).add(t); probe.lookAt(t); probe.updateMatrixWorld(); const b = [1e9, 1e9, -1e9, -1e9]; pts.forEach((o) => { q.copy(o).project(probe); const X = (q.x + 1) / 2 * W, Y = (1 - q.y) / 2 * Hh; b[0] = Math.min(b[0], X); b[1] = Math.min(b[1], Y); b[2] = Math.max(b[2], X); b[3] = Math.max(b[3], Y); }); return b; };
     let far = 70;
@@ -1389,12 +1396,39 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     let best = c, far = 0; for (let a = 1; a < 12; a++) for (let b = 1; b < 12; b++) { const q = { x: x1 + (x2 - x1) * a / 12, y: y1 + (y2 - y1) * b / 12 }; if (!inside(p, q.x, q.y)) continue; const d = Math.min(nearWall(rooms[i], q).dist, toFlight(q)) - 0.05 * Math.hypot(q.x - c.x, q.y - c.y); if (d > far) { far = d; best = q; } } // комната уголком или с лестницей
     return (centers[i] = best);
   }
+  /**
+   * Где встать и куда смотреть, войдя в комнату: ближе к середине, но не внутри стола или шкафа, лицом туда,
+   * где дальше видно и больше приборов. Считается один раз на комнату.
+   */
+  const stands = [];
+  function standOf(i) {
+    if (stands[i]) return stands[i];
+    const p = polys[i], c = centerOf(i), x1 = Math.min(...p.map((a) => a.x)), x2 = Math.max(...p.map((a) => a.x)), y1 = Math.min(...p.map((a) => a.y)), y2 = Math.max(...p.map((a) => a.y));
+    const things = devices.filter((d) => d.room === i && !d.ceiling && !d.planned).map((d) => ({ x: d.at.x, y: d.at.z }));
+    const boxes = floor.items.filter((it) => furniture.FURNITURE[it.type] && it.type !== "rug" && !furniture.HUNG.includes(it.type) && roomOf(it) === i).map((it) => { const z = furniture.sizeLimits(it.type), a = THREE.MathUtils.degToRad(it.rot || 0); return { x: it.x, y: it.y, cos: Math.cos(a), sin: Math.sin(a), w: (it.w || z.w0) / 2, d: (it.d || z.d0) / 2, tall: (it.look?.h || z.h0) > 1.15 }; });
+    const inBox = (b, q, by) => { const dx = q.x - b.x, dy = q.y - b.y; return Math.abs(dx * b.cos + dy * b.sin) < b.w + by && Math.abs(-dx * b.sin + dy * b.cos) < b.d + by; };
+    const reach = (q, dx, dy) => { let t = 0.2; for (; t < 6; t += 0.2) { const o = { x: q.x + dx * t, y: q.y + dy * t }; if (!inside(p, o.x, o.y) || boxes.some((b) => (b.tall || t < 0.9) && inBox(b, o, 0))) break; } return t; };
+    let best = null; const try3 = (q, extra) => {
+      for (let n = 0; n < 16; n++) {
+        const yaw = n * Math.PI / 8; let v = extra - 0.9 * Math.hypot(q.x - c.x, q.y - c.y);
+        for (const [a, k] of [[-0.6, 0.15], [-0.3, 0.2], [0, 0.3], [0.3, 0.2], [0.6, 0.15]]) v += k * reach(q, -Math.sin(yaw + a), -Math.cos(yaw + a));
+        if (things.length) v += 1.4 * things.filter((o) => { const dx = o.x - q.x, dy = o.y - q.y, far = Math.hypot(dx, dy); return far > 0.6 && (-Math.sin(yaw) * dx - Math.cos(yaw) * dy) / far > 0.77; }).length / things.length;
+        if (!best || v > best.v + 1e-6) best = { x: q.x, y: q.y, yaw, v };
+      }
+    };
+    const N = 10; for (let a = 1; a < N; a++) for (let b = 1; b < N; b++) { const q = { x: x1 + (x2 - x1) * a / N, y: y1 + (y2 - y1) * b / N }; if (Math.hypot(q.x - c.x, q.y - c.y) < 2.2 && inside(p, q.x, q.y) && nearWall(rooms[i], q).dist > 0.4 && !boxes.some((o) => inBox(o, q, 0.25)) && !stairs.some((s) => Math.hypot(s.it.x - q.x, s.it.y - q.y) < 1)) try3(q, 0); }
+    if (!best) try3(c, 0);
+    return (stands[i] = best);
+  }
   const showInside = (on) => { ceils.forEach((o) => { o.visible = on; }); marks.visible = on && lift > 0.6; roomOnly.forEach((o) => { o.visible = on; }); if (joint) self.open3(true); };
-  function enterRoom(i) {
-    if (i < 0 || i === inRoom || compact || walking) return;
-    const c = centerOf(i), things = devices.filter((d) => d.room === i && !d.ceiling), look = things.reduce((s, d) => [s[0] + d.at.x - c.x, s[1] + d.at.z - c.y], [0, 0]), small = area(rooms[i]) < 18;
-    if (Math.hypot(...look) > 0.2) gaze.yaw = Math.atan2(-look[0], -look[1]); else if (inRoom < 0) gaze.yaw = new THREE.Euler().setFromQuaternion(camera.quaternion, "YXZ").y;
-    gaze.pitch = small ? -0.34 : -0.14; gaze.fov = small ? 82 : 74; inRoom = i; view.only = "over"; goal = null; controls.enabled = false; camera.near = 0.05;
+  /** id - на какой прибор смотреть: у тревоги камера повёрнута к датчику, а не туда, где красивее. */
+  function enterRoom(i, id) {
+    const at = id && devices.find((d) => d.id === id && d.room === i)?.at;
+    if (i < 0 || (i === inRoom && !at) || compact || walking) return;
+    const c = standOf(i), small = area(rooms[i]) < 18; gaze.yaw = c.yaw;
+    gaze.pitch = W / Hh < 0.9 ? -0.52 : small ? -0.34 : -0.14; // на узком высоком экране иначе полкадра занимает потолок
+    if (at) { const dx = at.x - c.x, dz = at.z - c.y; if (Math.hypot(dx, dz) > 0.15) gaze.yaw = Math.atan2(-dx, -dz); gaze.pitch = clamp(Math.atan2(at.y - EYE, Math.hypot(dx, dz)), -1.1, 0.5); }
+    gaze.fov = small ? 82 : 74; inRoom = i; view.only = "over"; goal = null; controls.enabled = false; camera.near = 0.05;
     flight = { t: 0, from: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, lift, to: 1, pos: V3(c.x, EYE, c.y) }; showInside(true); refreshLight(); paintPins();
   }
   /** Запоминаем, где остановились; с лестницы - у её начала. */
@@ -1421,14 +1455,14 @@ async function storey(host, plan, floorIndex, api, start, kin) {
       flight.t = Math.min(1, flight.t + dt / 0.9); const e = flight.t * flight.t * (3 - 2 * flight.t);
       camera.position.lerpVectors(flight.from, flight.pos, e); camera.quaternion.slerpQuaternions(flight.q, indoor() ? turned() : flight.end, e);
       camera.fov = flight.fov + ((indoor() ? gaze.fov : 32) - flight.fov) * e; lift = flight.lift + (flight.to - flight.lift) * e; setLift(); stir();
-      if (flight.t === 1) { flight = null; if (!indoor()) { controls.enabled = true; camera.near = 0.1; touched = false; } }
+      if (flight.t === 1) { flight = null; if (editor) mark(); if (!indoor()) { controls.enabled = true; camera.near = 0.1; touched = false; } }
     } else { if (walking) follow3(dt); camera.quaternion.copy(turned()); camera.fov = gaze.fov; }
     camera.updateProjectionMatrix();
   }
 
   // ---------- метки: в обзоре комнаты и свет, внутри всё, что есть в комнате ----------
   let pins = [];
-  const icon = (d) => d.motor && d.model !== "gate" ? ICONS.door : studio.iconFor(d.model, d.role, d.id);
+  const icon = (d) => d.motor && d.model !== "gate" ? ICONS.door : studio.iconFor(d.model, d.role, d.id, d.name, d.fix?.type);
   const part2 = (cls, hidden) => { const o = document.createElement("div"); o.className = cls; o.hidden = hidden; ui.append(o); return o; };
   const head = kin.head ||= part2("p3-head", false); if (lead) head.style.display = "none";
   const tip = kin.tip ||= part2("p3-tip", false); if (lead) tip.style.opacity = 0;
@@ -1442,19 +1476,21 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     if (tunable(d)) return { ...base, cls: "p3-wide", html: `<button data-a="tap">${base.html}</button><button class="p3-step" data-a="tune" aria-label="Настроить свет: ${esc(d.name)}">${ICONS.tune}</button>`,
       act: (e) => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "tap") tap(d); else if (a) api.onTune(d.id); } };
     if (!(d.id.startsWith("climate.") && d.on && api.step && base.act && targetOf(d) != null)) return base;
-    return { ...base, cls: "p3-wide", html: `<button data-a="tap">${base.html}</button><button class="p3-step" data-a="less" aria-label="Холоднее">−</button><b>${targetOf(d)}°</b><button class="p3-step" data-a="more" aria-label="Теплее">+</button>`,
+    return { ...base, cls: "p3-wide", html: `<button data-a="tap">${base.html}</button><button class="p3-step" data-a="less" aria-label="Холоднее">−</button><b>${ru(targetOf(d))}°</b><button class="p3-step" data-a="more" aria-label="Теплее">+</button>`,
       act: (e) => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "tap") tap(d); else if (a) { api.step(d.id, a === "more"); refresh(); } } };
   };
   /** Нажали на вещь в доме: над ней несколько секунд видно, что это и что с ней стало. */
   let peeked = null, peekOff = 0;
   const peek = (d) => { if (compact || inRoom >= 0 || !d.at || d.distant) return; peeked = d; clearTimeout(peekOff); peekOff = setTimeout(() => { peeked = null; if (!dead) { paintPins(); stir(); } }, 5000); paintPins(); stir(); };
   const chip = (d) => ({ ...card(d), cls: "p3-chip", act: can(d) || opens(d) ? () => tap(d) : null, title: `${nameOf(d)}: ${d.text}`, html: `${icon(d)}<span>${esc(nameOf(d))}</span>` });
+  /** Меток много: вместо подписей кружки со значками, каждый у своего прибора. Имя и состояние - по нажатию и при наведении. */
+  const spots = (list) => list.map((d) => (list.length > 3 ? { ...chip(d), cls: "p3-dot", act: chip(d).act || (() => peek(d)), html: icon(d) } : chip(d)));
   const alarm = (d) => d.on && !d.lost && (d.role === "sensor_leak" || d.role === "sensor_smoke");
   function paintPins() {
     if (aside) { pins.forEach((p) => { clearTimeout(p.timer); p.el.remove(); p.line.remove(); }); pins = []; return stir(); }
     const want = [], covers = (d) => d.role === "cover", guard = (d) => d.role === "sensor_leak" || d.role === "sensor_smoke" || d.role === "sensor_motion";
     // тревогу видно в любом виде, даже в чистом
-    devices.filter((d) => alarm(d) && (inRoom < 0 || walking || d.room !== inRoom || view.clean || !view.labels)).forEach((d) => want.push({ key: "alarm" + d.id, at: d.at, high: d.high, fixed: true, cls: "p3-chip", alarm: true, title: `${d.name}: ${d.text}`, act: compact || indoor() || d.room < 0 ? null : () => enterRoom(d.room), html: `${icon(d)}<span>${esc(d.text)}</span>` }));
+    devices.filter((d) => alarm(d) && (inRoom < 0 || walking || d.room !== inRoom || view.clean || !view.labels)).forEach((d) => want.push({ key: "alarm" + d.id, at: d.at, high: d.high, fixed: true, cls: "p3-chip", alarm: true, title: `${d.name}: ${d.text}`, act: compact || indoor() || d.room < 0 ? null : () => enterRoom(d.room, d.id), html: `${icon(d)}<span>${esc(d.text)}</span>` }));
     if (view.clean) { /* чистый вид: ни одной метки */ }
     else if (walking) stairs.filter((s) => s.to != null && roomOf(s.it) === inRoom && Math.hypot(s.it.x - me.x, s.it.y - me.y) < 3).forEach((s) => want.push(stairPin(s)));
     else if (inRoom >= 0 && !view.labels) { /* подписи выключены, приборы нажимаются и так */ }
@@ -1465,12 +1501,12 @@ async function storey(host, plan, floorIndex, api, start, kin) {
       if (bell?.room === inRoom && only !== "light") want.push({ key: "bell", at: bell.at, high: true, on: bell.rings, act: answer, cls: "p3-card", html: `${ICONS.doorbell}<span>Домофон<small>${bell.rings ? "Звонят в дверь" : "Кто у двери"}</small></span>` });
     } else if (!compact) {
       const all = view.mode === "all";
-      if (((all || view.mode === "over") && view.labels) || view.heat) rooms.forEach((r, i) => { const v = heat[i].t, c = centerOf(i); want.push({ key: "room" + i, at: V3(c.x, 0.05, c.y), on: devices.some((d) => d.lamp && d.on && d.room === i), act: () => enterRoom(i), cls: "p3-room", fixed: true, html: `${esc(names[i] || "Комната")}${v != null ? ` <b>${Math.round(v * 10) / 10}°</b>` : ""}` }); });
+      if (((all || view.mode === "over") && view.labels) || view.heat) rooms.forEach((r, i) => { const v = heat[i].t, c = centerOf(i); want.push({ key: "room" + i, at: V3(c.x, 0.05, c.y), on: devices.some((d) => d.lamp && d.on && d.room === i), act: () => enterRoom(i), cls: "p3-room", fixed: true, html: `${esc(names[i] || "Комната")}${v != null ? ` <b>${ru(Math.round(v * 10) / 10)}°</b>` : ""}` }); });
       if (view.mode === "over" && view.labels) stairs.filter((s) => s.to != null).forEach((s) => want.push(stairPin(s)));
       if (all) devices.filter((d) => d.lamp).forEach((d) => want.push({ key: d.id, at: d.at, on: d.on, act: can(d) ? () => tap(d) : null, cls: "p3-dot", title: nameOf(d), html: icon(d) }));
-      if (view.mode === "light") devices.filter((d) => d.lamp).forEach((d) => want.push(chip(d)));
-      if (view.mode === "devices") devices.filter((d) => !d.lamp && !covers(d) && !alarm(d) && (guard(d) || !d.role.startsWith("sensor_"))).forEach((d) => want.push(chip(d)));
-      if (view.mode === "openings") [...motors, ...devices.filter((d) => covers(d) || d.role === "sensor_contact")].forEach((d) => want.push(chip(d)));
+      if (view.mode === "light") want.push(...spots(devices.filter((d) => d.lamp)));
+      if (view.mode === "devices") want.push(...spots(devices.filter((d) => !d.lamp && !covers(d) && !alarm(d) && (guard(d) || !d.role.startsWith("sensor_")))));
+      if (view.mode === "openings") want.push(...spots([...motors, ...devices.filter((d) => covers(d) || d.role === "sensor_contact")]));
     }
     if (peeked && inRoom < 0) { const same = want.findIndex((w) => w.key === peeked.id); want.splice(same < 0 ? want.length : same, same < 0 ? 0 : 1, { ...(tunable(peeked) ? card(peeked) : { ...card(peeked), cls: "p3-card", html: `${icon(peeked)}<span>${esc(nameOf(peeked))}<small>${esc(peeked.text)}</small></span>`, act: can(peeked) ? () => tap(peeked) : null }), over: true }); }
     if (lofty()) for (const d of devices) if (d.yard) for (let i = want.length; i--;) if (want[i].key === d.id) want.splice(i, 1); // ворота настоящие, но на этаже их не показать: они остаются в списках планшета
@@ -1562,12 +1598,11 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   /** Сменить то, что вокруг участка. Дом при этом не перестраивается. */
   let settling = false;
   function settle(place) {
-    settling = true; const was = lofty();
+    settling = true; // камеру не трогаем: человек смотрит с того же места
     const veil = town && !aside && canvas.parentNode ? curtainOf() : null; if (veil) { veil.style.animation = "none"; ui.prepend(veil); }
     town?.dispose(); setting = place; town = studio.surround(studio.town, { kind: place, ...site() }); scene.add(town.root); scene.fog ||= new THREE.Fog(0, 14, 50); seenEnv = ""; stir();
     for (const [list, more] of [[barriers, town.walls], [boxes, town.solids]]) { for (let i = list.length; i--;) if (list[i].town) list.splice(i, 1); list.push(...more); }
     courts.forEach((g) => { g.visible = !town.flat; }); movers.forEach((m) => { if (m.yard) m.v = m.from = undefined; }); shade = true;
-    if (was !== lofty() && veil && !indoor()) home(true); // квартире на этаже нужен взгляд пониже и подальше
     if (!veil) { settling = false; return; }
     { const off = () => { settling = false; if (!dead) refreshLight(); stir(); setTimeout(() => { veil.style.opacity = 0; setTimeout(() => veil.remove(), 600); }, 60); }; Promise.race([renderer.compileAsync(town.root, camera, scene), new Promise((f) => setTimeout(f, 8000))]).then(off, off); }
   }
@@ -1647,7 +1682,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     const s = from != null && stairs.find((o) => o.to === from), mid2 = s && start.stair; start.stair = null;
     if (mid2) yaw = mid2.yaw + turnOf(s.it);
     else if (s) { const side = s.up ? -1 : 1, away = local(s.it, 0, side * ((s.it.d || 2.4) / 2 + 0.45)); at = away; yaw = Math.atan2(-(away.x - s.it.x), -(away.y - s.it.y)); }
-    else if (inRoom >= 0) { at = centerOf(inRoom); yaw = gaze.yaw; }
+    else if (inRoom >= 0) { at = standOf(inRoom); yaw = gaze.yaw; }
     else if (!at) { const i = Math.max(0, fronts.length ? roomAt(rooms, fronts[0].x - Math.sin(fronts[0].ry) * 0.6, fronts[0].y - Math.cos(fronts[0].ry) * 0.6) : 0); at = centerOf(i); yaw = fronts.length ? fronts[0].ry : 0; }
     me.h = 0; me.s = me.path = null; me.ride = me.auto = 0;
     me.exit = null; if (mid2) { me.s = s; me.lx = mid2.x * (s.it.w || 1); me.z = mid2.z; me.ride = s.up ? -1 : 1; me.auto = mid2.auto; place(); mid2.keys.forEach((c) => keys.add(c)); if (mid2.locked) queueMicrotask(() => canvas.requestPointerLock?.()?.catch?.(() => {})); }
@@ -1729,12 +1764,14 @@ async function storey(host, plan, floorIndex, api, start, kin) {
       v.copy(p.at); if (p.high) v.y *= cut + (K - cut) * lift; v.project(camera); const ok = !flight && v.z < 1 && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.02;
       p.el.style.visibility = p.line.style.visibility = ok ? "" : "hidden"; if (!ok) continue;
       if (!p.w) { p.w = p.el.offsetWidth; p.h = p.el.offsetHeight; }
-      p.ax = (v.x + 1) / 2 * W; p.ay = (1 - v.y) / 2 * Hh; p.x = p.ax; p.y = p.ay; shown.push(p);
+      p.ax = (v.x + 1) / 2 * W; p.ay = (1 - v.y) / 2 * Hh; p.x = p.ax; p.y = p.ay;
+      if (keep.some((r) => r.over && p.ax > r.x1 && p.ax < r.x2 && p.ay > r.y1 && p.ay < r.y2)) { p.el.style.visibility = p.line.style.visibility = "hidden"; continue; } // вещь под открытой панелью
+      shown.push(p);
     }
     const hold = (p) => { p.x = clamp(p.x, p.w / 2 + 6, W - p.w / 2 - 6); p.y = clamp(p.y, top + p.h / 2, Hh - p.h / 2 - 8);
       for (const r of keep) { // не под кнопками вокруг дома
         if (p.x + p.w / 2 <= r.x1 || p.x - p.w / 2 >= r.x2 || p.y + p.h / 2 <= r.y1 || p.y - p.h / 2 >= r.y2) continue;
-        if (r.y2 - r.y1 > r.x2 - r.x1) p.x = r.x2 + p.w / 2 + 6; else p.y = r.y1 > Hh / 2 ? r.y1 - p.h / 2 - 6 : r.y2 + p.h / 2 + 6;
+        if (r.y2 - r.y1 > r.x2 - r.x1 && r.x2 - r.x1 < W * 0.7) p.x = r.x1 > W / 2 ? r.x1 - p.w / 2 - 6 : r.x2 + p.w / 2 + 6; else p.y = r.y1 > Hh / 2 ? r.y1 - p.h / 2 - 6 : r.y2 + p.h / 2 + 6;
       } }; if (stay2) for (const p of shown) if (p.left !== undefined) { p.x = clamp(p.left + p.w / 2, p.w / 2 + 6, W - p.w / 2 - 6); p.y = p.mid; p.stays = true; }
     shown.forEach((p) => { if (!p.stays) hold(p); });
     for (let n = 0; n < 40; n++) {
@@ -1786,13 +1823,22 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   /** Слушает только этаж, на котором мы сейчас. */
   const listen = (target, type, act, opts) => { const fn = (e) => { if (!aside) act(e); }; target.addEventListener(type, fn, opts); listeners.push(() => target.removeEventListener(type, fn, opts)); };
   const capture = (el, id) => { try { el.setPointerCapture(id); } catch { /* палец уже отпущен */ } };
-  listen(canvas, "pointerdown", (e) => { hand.on.add(e.pointerId); hand.press = hand.on.size === 1 ? [e.clientX, e.clientY] : null; goal = null; touched = true; if (indoor()) { hand.held = [e.clientX, e.clientY]; capture(canvas, e.pointerId); if (walking && hand.touch !== (e.pointerType !== "mouse")) { hand.touch = !hand.touch; helpers(); } } stir(); });
+  // ---------- правка: выбрать вещь и потянуть её ----------
+  const fixing = () => !!api.edit?.on() && !walking && !flight;
+  const editor = api.edit ? studio.editing({ THREE, scene, camera, floor, rooms, bodies3, clickable, boards, edit: api.edit, indoor, room: () => inRoom, tall: () => H * (cut + (K - cut) * lift), walls: () => wallMeshes, hung: (type) => furniture.HUNG.includes(type) || ["tv", "ac", "radiator"].includes(type),
+    hidden: (m) => m.userData[indoor() ? "fromAfar" : "inRoom"] || (m.userData.court && lofty()) }) : null;
+  const aimAt = (e) => { const b = canvas.getBoundingClientRect(); mouse.set((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2); ray.setFromCamera(mouse, camera); return ray; };
+  const mark = () => { editor?.show(api.edit.on() ? api.edit.sel() : null); stir(); };
+  listen(canvas, "pointerdown", (e) => { hand.on.add(e.pointerId); if (hand.on.size === 1 && fixing() && editor.down(aimAt(e))) { hand.press = [e.clientX, e.clientY]; goal = null; touched = true; controls.enabled = false; capture(canvas, e.pointerId); return stir(); } if (editor?.busy) return; hand.press = hand.on.size === 1 ? [e.clientX, e.clientY] : null; goal = null; touched = true; if (indoor()) { hand.held = [e.clientX, e.clientY]; capture(canvas, e.pointerId); if (walking && hand.touch !== (e.pointerType !== "mouse")) { hand.touch = !hand.touch; helpers(); } } stir(); });
   listen(canvas, "pointermove", (e) => {
+    if (editor?.busy) { if (hand.press && Math.hypot(e.clientX - hand.press[0], e.clientY - hand.press[1]) < 5) return; hand.press = null; editor.move(aimAt(e)); return stir(); }
     if (document.pointerLockElement === canvas) { gaze.yaw -= e.movementX * 0.0025; gaze.pitch = clamp(gaze.pitch - e.movementY * 0.0025, -1.1, 1.1); stir(); }
     else if (hand.held && indoor()) { gaze.yaw += (e.clientX - hand.held[0]) * 0.005; gaze.pitch = clamp(gaze.pitch + (e.clientY - hand.held[1]) * 0.004, -1.1, 1.1); hand.held = [e.clientX, e.clientY]; stir(); }
     else if (!hand.on.size && e.pointerType === "mouse") canvas.style.cursor = under(e) ? "pointer" : "grab";
   });
-  listen(canvas, "pointerup", (e) => { const p = hand.press; if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 7) { const hit = under(e), now = performance.now(); if (hit) { if (hit === hand.last && now - hand.at < 350) return; hand.last = hit; hand.at = now; hit(); } else if (walking && e.pointerType === "mouse" && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => tell("Браузер не отдал мышь: щёлкните ещё раз или осматривайтесь с зажатой кнопкой", 4000)); stir(); } });
+  const letGo = () => { if (!editor?.busy) return false; editor.up(); hand.press = null; controls.enabled = !indoor(); stir(); return true; };
+  listen(canvas, "pointercancel", letGo);
+  listen(canvas, "pointerup", (e) => { if (letGo()) return; const p = hand.press; if (p && fixing()) { if (Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 7) { const i = editor.tap(aimAt(e)); if (i >= 0 && !indoor()) enterRoom(i); stir(); } return; } if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 7) { const hit = under(e), now = performance.now(); if (hit) { if (hit === hand.last && now - hand.at < 350) return; hand.last = hit; hand.at = now; hit(); } else if (walking && e.pointerType === "mouse" && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => tell("Браузер не отдал мышь: щёлкните ещё раз или осматривайтесь с зажатой кнопкой", 4000)); stir(); } });
   listen(document, "pointerlockchange", helpers);
   const tilt = (e) => { const r = joy.getBoundingClientRect(), max = r.width / 2; let dx = e.clientX - r.left - max, dy = e.clientY - r.top - max; const f = Math.min(1, max / (Math.hypot(dx, dy) || 1)); dx *= f; dy *= f; stick.x = dx / max; stick.y = dy / max; joy.firstChild.style.transform = `translate(${dx * 0.62}px,${dy * 0.62}px)`; };
   const drop = () => { hand.stick = null; stick.x = stick.y = 0; joy.firstChild.style.transform = ""; };
@@ -1802,7 +1848,7 @@ async function storey(host, plan, floorIndex, api, start, kin) {
   ["pointerup", "pointercancel", "pointerleave"].forEach((t) => listen(canvas, t, (e) => { hand.on.delete(e.pointerId); hand.held = null; }));
   listen(canvas, "wheel", (e) => { touched = true; if (indoor()) { e.preventDefault(); gaze.fov = clamp(gaze.fov + e.deltaY * 0.03, 45, 90); } stir(); }, { passive: false });
   listen(window, "keydown", (e) => {
-    if (e.code === "Escape" && indoor()) return exitRoom();
+    if (e.code === "Escape" && indoor() && !e.defaultPrevented) return exitRoom();
     if (!walking || e.target.closest?.("input,textarea,select")) return;
     keys.add(e.code); if (e.code.startsWith("Arrow")) e.preventDefault();
   });
@@ -1912,7 +1958,14 @@ async function storey(host, plan, floorIndex, api, start, kin) {
     scene.traverse((o) => { o.geometry?.dispose(); if (o.isLight) o.dispose?.(); if (o.material && !k.shared(o.material)) o.material.dispose(); }); owned.forEach((m) => m.dispose()); worn.lampCount.value = 0; if (!lead) return; if (canvas.parentNode === host) canvas.remove(); ui.remove(); releaseGpu();
   };
   const timer = setInterval(refresh, 500), observer = new ResizeObserver(resize); observer.observe(host);
-  Object.assign(self, { release, enterRoom, exitRoom, walk: () => startWalk(), set, tell, show, tick, take, draw, loop, floorIndex, stairs, _: { movers, printNow, hit2, tap, scene, camera, renderer, devices, drafts, pretend, refreshLight, boards, openings, windows, me, gaze, keys, free, walkStep, stairs, under } });
+  /** Откуда смотрим сейчас: по этому после правки дом строится заново, а взгляд остаётся на месте. */
+  const eye = () => { const veil = curtainOf(); veil.style.animation = "none"; return { ...view, veil, eye: { pos: camera.position.toArray(), to: controls.target.toArray(), room: inRoom, gaze: { ...gaze } } }; };
+  if (lead && start.eye) {
+    const { pos, to, room, gaze: g } = start.eye; if (room >= 0 && rooms[room]) { enterRoom(room); Object.assign(gaze, g); flight.t = 1; roomCamera(0); camera.position.copy(flight ? flight.pos : V3(standOf(room).x, EYE, standOf(room).y)); }
+    else { camera.position.fromArray(pos); controls.target.fromArray(to); touched = true; controls.update(); }
+  }
+  if (editor) mark();
+  Object.assign(self, { eye, mark, release, enterRoom, exitRoom, walk: () => startWalk(), set, tell, show, tick, take, draw, loop, floorIndex, stairs, _: { movers, printNow, hit2, tap, scene, camera, renderer, devices, drafts, pretend, refreshLight, boards, openings, windows, me, gaze, keys, free, walkStep, stairs, under } });
   for (const [key, read] of Object.entries({ scenic: () => scenic, room: () => inRoom, walking: () => walking, only: () => view.only, warmth: () => heat.some((lid) => lid.t != null), motors: () => motors.length + devices.filter((d) => d.role === "cover").length })) Object.defineProperty(self, key, { get: read });
   kin.all.push(self); settled = performance.now() + 2500;
   if (!lead) { if (kin.dead) release(); return self; }

@@ -28,8 +28,27 @@ export const ICONS = {
 };
 const stroke = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 Object.assign(ICONS, { remote: stroke("M9 9.500h6a1.500 1.500 0 0 1 1.500 1.500v9a1.500 1.500 0 0 1-1.500 1.500H9A1.500 1.500 0 0 1 7.500 20v-9A1.500 1.500 0 0 1 9 9.500M12 13v.01M12 17v.01M8.500 6a5 5 0 0 1 7 0M6 3.300a8.500 8.500 0 0 1 12 0"), tune: stroke("M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9M15 5.3a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4M9 14.3a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4"), camera: stroke("M4 7h11a1.500 1.500 0 0 1 1.500 1.500v7A1.500 1.500 0 0 1 15 17H4a1.500 1.500 0 0 1-1.500-1.500v-7A1.500 1.500 0 0 1 4 7zM16.500 11l5-3v8l-5-3"), doorbell: stroke("M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3zM12 6.200a1.600 1.600 0 1 1 0 3.200 1.600 1.600 0 0 1 0-3.200M12 14.500a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3"), smoke: stroke("M4 17.5h13a3 3 0 0 0 0-6M4 13.500h8a3 3 0 1 0-3-3M4 21h9"), motion: stroke("M12 10.500a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3M7.800 16.200a6 6 0 0 1 0-8.400M16.200 7.800a6 6 0 0 1 0 8.400M4.900 19.100a10 10 0 0 1 0-14.200M19.100 4.900a10 10 0 0 1 0 14.200") });
-const BY_MODEL = { doorbell: "doorbell", camera: "camera", thermostat: "floor", convector: "radiator",  spots: "spots", lamp: "light", track: "spots", strip: "strip", sconce: "sconce", floorlamp: "sconce", flood: "light", stairlight: "strip", tv: "tv", ac: "ac", curtain: "curtain", roller: "curtain", gate: "gate",
+// Светильники рисуются так же, как на плитках планшета (web/js/ui/icons-extra.js)
+const draw = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+/** Светильник: rest - корпус и лучи, shade - то, что светится; у горящего плафон залит. */
+const light = (name, rest, shade) => ({ [name]: draw(rest + shade), [name + '_lit']: draw(rest + `<g fill="currentColor">${shade}</g>`) });
+const LIGHTS = {
+  ...light('light_spot', '<path d="M3.500 5h17M12 15v4.500M7 13.500l-2.300 3.700M17 13.500l2.300 3.700"/>', '<path d="M7.500 5h9v2.300a4.500 4.500 0 0 1-9 0z"/>'),
+  ...light('light_track', '<path d="M2 4h20M6.500 4v4M17.500 4v4"/>', '<path d="M4 8h5.500l-1 7.500-5.400-1.300zM14.500 8H20l.900 6.200-5.400 1.300z"/>'),
+  ...light('light_strip', '<path d="M5 13.500l-.700 4M9.700 13.500l-.200 5M14.300 13.500l.200 5M19 13.500l.700 4"/>', '<rect x="2.500" y="5.500" width="19" height="4.500" rx="2.200"/>'),
+  ...light('light_chandelier', '<path d="M12 2.500v5.500M12 12.500V19M4.500 14.500c0 3.300 3.500 4.500 7.500 4.500s7.500-1.200 7.500-4.500"/>', '<path d="M2.300 14.500l1-4h2.400l1 4zM17.300 14.500l1-4h2.400l1 4zM9.500 12.500l1.200-4.500h2.600l1.200 4.500z"/>'),
+  ...light('light_pendant', '<path d="M12 2.500V9M10 19.500a2.200 2.200 0 0 0 4 0"/>', '<path d="M4.500 16.500a7.500 7.500 0 0 1 15 0z"/>'),
+  ...light('light_linear', '<path d="M7 2.500V8M17 2.500V8M7 16v3M12 16v4M17 16v3"/>', '<rect x="2.500" y="8" width="19" height="4" rx="1"/>'),
+  ...light('light_panel', '<rect x="3.500" y="3.500" width="17" height="17" rx="2"/>', '<rect x="7.500" y="7.500" width="9" height="9" rx="1"/>'),
+  ...light('light_sconce', '<path d="M4 4.500v15M4 16.500h8.500V12"/>', '<path d="M7.500 12l2.300-7h5.400l2.300 7z"/>'),
+  ...light('light_floor', '<path d="M12 10.500V20.500M8 20.500h8"/>', '<path d="M5.500 10.500l2.500-7h8l2.500 7z"/>'),
+  ...light('light_flood', '<path d="M9 13v5M5.500 18h7M18.500 5.500l2.500-1.500M19 8.500h2.500M18.500 11.500l2.500 1.500"/>', '<rect x="3" y="4" width="12.500" height="9" rx="1.500"/>'),
+  ...light('light_stairs', '<path d="M2.500 21.500v-4.500h6v-4.500h6V8h7v13.500zM6.500 2v.010M2 6.500h.010M10.800 6.500h.010M3.300 3.300h.010M9.700 3.300h.010"/>', '<circle cx="6.500" cy="7" r="2.300"/>'),
+};
+Object.assign(ICONS, LIGHTS);
+const BY_MODEL = { doorbell: "doorbell", camera: "camera", thermostat: "floor", convector: "radiator",  spots: "light_spot", lamp: "light", track: "light_track", strip: "light_strip", sconce: "light_sconce", floorlamp: "light_floor", flood: "light_flood", stairlight: "light_stairs", tv: "tv", ac: "ac", curtain: "curtain", roller: "curtain", gate: "gate",
   washer: "laundry", dryer: "laundry", dishwasher: "laundry", fridge: "box", stove: "flame", boiler: "flame", furnace: "flame", speaker: "speaker", radiator: "radiator", robot: "power" };
 const BY_ROLE = { sensor_humidity: "humidity", sensor_floor_temp: "floor", sensor_air_temp: "thermo", sensor_leak: "humidity", sensor_smoke: "smoke", sensor_motion: "motion", sensor_contact: "door", fan: "fan", remote: "remote" };
-/** Значок прибора: один и тот же на чертеже и в 3D. */
-export const iconFor = (model, role, id) => ICONS[(role !== "remote" && BY_MODEL[model]) || BY_ROLE[role] || (id.startsWith("fan.") ? "fan" : "power")];
+const BY_TYPE = { linear: "light_linear", lightbox: "light_panel" };
+/** Значок прибора: один и тот же на чертеже, в 3D и на плитках. name и type (вид инженерии) уточняют лампу. */
+export const iconFor = (model, role, id, name = "", type = "") => ICONS[(model === "lamp" && (BY_TYPE[type] || (/люстр|chandelier/i.test(name) ? "light_chandelier" : /подвес|pendant/i.test(name) ? "light_pendant" : type === "lamp" && "light_chandelier"))) || (role !== "remote" && BY_MODEL[model]) || BY_ROLE[role] || (id.startsWith("fan.") ? "fan" : "power")];

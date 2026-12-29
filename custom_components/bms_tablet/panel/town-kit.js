@@ -8,7 +8,12 @@
  */
 export function townKit({ THREE, S, lampShader, aniso = 8 }) {
   let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = (l) => l[Math.floor(rnd() * l.length)], between = (a, b) => a + (b - a) * rnd();
-  const cache = new Map(), once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
+  const cache = new Map();
+  /** Модель или рисунок делается один раз. Случайность у него своя, по имени: иначе при первом показе фона деревья встали бы не там, где при возврате к нему. */
+  const once = (key, make) => {
+    if (!cache.has(key)) { const keep = seed; seed = 5; for (const ch of String(key)) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646 + 1; try { cache.set(key, make()); } finally { seed = keep; } }
+    return cache.get(key);
+  };
   const css = (hex, k = 1) => { const c = [16, 8, 0].map((s) => Math.max(0, Math.min(255, Math.round(((hex >> s) & 255) * k)))); return `rgb(${c})`; };
   const U = { uEye: { value: new THREE.Vector3(0, 30, 1) }, uMid: { value: new THREE.Vector2() }, uReach: { value: 6 }, uDuck: { value: 1 }, uSnow: { value: 0 }, uWet: { value: 0 }, uRoof: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uRoof - где над полом есть верхние этажи: туда не попадают ни снег, ни дождь
 
