@@ -66,7 +66,7 @@ export function createConnection() {
   if (new URLSearchParams(location.search).has("ring")) setTimeout(window.fakeRing, 5000);
   if (new URLSearchParams(location.search).has("leak")) setTimeout(() => window.fakeSet("binary_sensor.a7_3", "on"), 5000);
   return {
-    onStatus: (f) => { status = f; },
+    onStatus: (f) => { status = f; window.fakeLink = f; }, // обрыв связи: fakeLink("offline"), вернуть: fakeLink("connected")
     connect: async () => { status("connected"); },
     getStates: async () => [...states.values()],
     subscribeEvents: async (f) => { listeners.push(f); },

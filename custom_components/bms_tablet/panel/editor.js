@@ -220,6 +220,9 @@ const STYLE = `
   .bg .ctrls .title { font-size: 16px; font-weight: 500; margin-bottom: 12px; }
 `;
 
+/** Слово к числу: 1 комната, 2 комнаты, 5 комнат. */
+const word = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many);
+
 class BmsTabletEditor extends HTMLElement {
   constructor() {
     super();
@@ -481,10 +484,10 @@ class BmsTabletEditor extends HTMLElement {
 
     return `
       <div class="strip">
-        <div class="stat"><b>${rooms}</b><span>комнат на планшете</span></div>
-        <div class="stat"><b>${devices}</b><span>устройств</span></div>
-        <div class="stat"><b>${sensors}</b><span>датчиков</span></div>
-        <div class="stat ${noPhoto > 0 ? "warn" : ""}"><b>${photos}</b><span>комнат с фото</span></div>
+        <div class="stat"><b>${rooms}</b><span>${word(rooms, "комната", "комнаты", "комнат")} на планшете</span></div>
+        <div class="stat"><b>${devices}</b><span>${word(devices, "устройство", "устройства", "устройств")}</span></div>
+        <div class="stat"><b>${sensors}</b><span>${word(sensors, "датчик", "датчика", "датчиков")}</span></div>
+        <div class="stat ${noPhoto > 0 ? "warn" : ""}"><b>${photos}</b><span>${word(photos, "комната", "комнаты", "комнат")} с фото</span></div>
       </div>`;
   }
 
