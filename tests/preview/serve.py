@@ -3,7 +3,6 @@
 Запуск из корня проекта: python tests/preview/serve.py [порт]
   /editor  - панель «3D Dom Planner», вкладка «План и 3D» (дом хранится в браузере)
   /tablet/ - планшет с тем же домом и теми же ограничениями безопасности, что в http.py
-  /maket/home_plan.html - первый подробный макет дома, образец обстановки
 """
 import json
 import re
@@ -57,7 +56,7 @@ class Handler(SimpleHTTPRequestHandler):
             return str(HERE / "editor.html")
         if path.startswith("/tablet/js/ha/"):
             return str(HERE / Path(path).name)
-        for prefix, folder in (("/maket/", HERE.parents[1] / "examples" / "dom-3d-primer"), ("/tablet/js/plan3d/", CODE / "panel"), ("/tablet/", CODE / "web"), ("/panel/", CODE / "panel")):
+        for prefix, folder in (("/tablet/js/plan3d/", CODE / "panel"), ("/tablet/", CODE / "web"), ("/panel/", CODE / "panel")):
             if path.startswith(prefix):
                 target = (folder / (path[len(prefix):] or "index.html")).resolve()
                 return str(target if target.is_relative_to(folder) else HERE / "нет")

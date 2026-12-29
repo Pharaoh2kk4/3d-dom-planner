@@ -13,7 +13,7 @@ from pathlib import Path
 
 from serve import CODE, HERE, VIEWS, picture
 
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[1] / "demo" / "BMS-dom-3D.html"
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[1] / "examples" / "BMS-dom-3D.html"
 WEB, PANEL = CODE / "web", CODE / "panel"
 
 

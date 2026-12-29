@@ -19,6 +19,8 @@
 
 ![Редактор плана](docs/img/editor.jpg)
 
+**Посмотреть без установки:** скачайте [examples/BMS-dom-3D.html](examples/BMS-dom-3D.html) и откройте в Chrome или Edge. Дом выдуманный, всё нажимается.
+
 ## Установка
 
 Нужен Home Assistant 2024.7 или новее.
